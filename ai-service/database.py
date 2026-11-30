@@ -1,7 +1,10 @@
 import os
+from contextlib import closing
+from datetime import date
 import psycopg2
 from psycopg2.extras import RealDictCursor
 from dotenv import load_dotenv
+from risk_index import risk_index
 
 from company_service import (
     extract_company_name,
@@ -23,6 +26,27 @@ def get_connection():
 
     conn.set_session(readonly=True)
     return conn
+
+
+def company_risk(company_name):
+    key = extract_company_name(company_name)
+    if not key:
+        return None
+    with closing(get_connection()) as conn, conn.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT category, decision_on, decision_number, violated_law, violation_content
+            FROM public.penalties_raw
+            WHERE regexp_replace(replace(normalize(employer_key, NFKC), '台', '臺'),
+                                 '[[:space:]]+', '', 'g') = %s
+            """,
+            (key,),
+        )
+        cases = cursor.fetchall()
+    if not cases:
+        return None
+    count, score = risk_index(cases, date.today())
+    return {"score": score, "case_count": count, "level": "高" if score >= 60 else "中" if score >= 30 else "低"}
 
 
 def test_connection():
@@ -54,28 +78,25 @@ def search_company_violations(company_name):
 
             cursor.execute(
                 """
-                SELECT *
-                FROM public.labor_standards_violations
-                WHERE STRPOS(
-                    regexp_replace(
-                        replace(
-                            normalize(
-                                "事業單位名稱或負責人",
-                                NFKC
-                            ),
-                            '台',
-                            '臺'
-                        ),
-                        '[[:space:]]+',
-                        '',
-                        'g'
-                    ),
-                    %s
-                ) > 0
-                ORDER BY id DESC
+                WITH matching AS (
+                    SELECT *, regexp_replace(replace(normalize(employer_key, NFKC),
+                        '台', '臺'), '[[:space:]]+', '', 'g') AS name_key
+                    FROM public.penalties_raw
+                ), candidates AS (
+                    SELECT *, bool_or(name_key = %s) OVER () AS has_exact
+                    FROM matching
+                    WHERE strpos(name_key, %s) > 0
+                )
+                SELECT employer_name AS "事業單位名稱或負責人", decision_on AS "處分日期",
+                       decision_number AS "處分字號", violated_law AS "違法法規法條",
+                       violation_content AS "違反法規內容", fine_amount AS "罰鍰金額",
+                       authority AS "主管機關", category
+                FROM candidates
+                WHERE NOT has_exact OR name_key = %s
+                ORDER BY decision_on DESC NULLS LAST, decision_number
                 LIMIT 50;
                 """,
-                (normalized_name,)
+                (normalized_name, normalized_name, normalized_name)
             )
 
             records = [

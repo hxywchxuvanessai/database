@@ -8,8 +8,8 @@
     "employment_service_violations"	95
     "employment_promotion_violations"	2
     "occupational_safety_violations"	83892
-    "occupational_accident_insurance_violations"	80410
-    "TOTAL"	1962697
+    "occupational_accident_insurance_violations"	26827
+    "TOTAL"	1909114
 */
 
 SELECT 'business_registrations' AS table_name,

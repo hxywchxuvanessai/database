@@ -1,10 +1,10 @@
 from ai_data_service import build_ai_payload
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from groq import RateLimitError
 from groq_client import analyze_company
-from database import search_company_violations
+from database import company_risk, search_company_violations
 from statistics_service import calculate_statistics
 import json
 import traceback
@@ -23,6 +23,8 @@ class CompanyRequest(BaseModel):
 
 class CompanySearchRequest(BaseModel):
     company_name: str
+    advice_prompt: str | None = Field(default=None, max_length=500)
+    generate_ai: bool = True
 
 
 # 統一 AI 分析回傳格式
@@ -34,6 +36,7 @@ def normalize_analysis(result):
     fields = [
         "summary",
         "violation_types",
+        "penalty_explanation",
         "risk_analysis",
         "job_seeker_advice",
         "conclusion"
@@ -61,10 +64,35 @@ def default_analysis(message):
     return {
         "summary": message,
         "violation_types": "暫無分析結果",
+        "penalty_explanation": "",
         "risk_analysis": "目前無法評估",
         "job_seeker_advice": "建議查閱官方公告及相關資料。",
         "conclusion": "資料不足，不代表企業沒有違規。"
     }
+
+
+def evidence_advice(records):
+    topics = (
+        ("加班", "請雇主說明加班申請、工時記錄及加班費計算方式，並請求書面範例。"),
+        ("工資", "請確認錄用通知是否載明底薪、津貼、發薪日及各項扣款。"),
+        ("休假", "請確認排班、休息日出勤與請假流程，並查閱書面規則。"),
+        ("安全", "請確認上工前的安全教育、必要防護具及事故通報流程。"),
+        ("保險", "請確認到職投保日期及可查核的投保資料。"),
+        ("性別", "請確認招募評估標準，以及職場申訴與保密流程。"),
+        ("徵才", "請核對徵才廣告、實際工作內容及書面錄用條件。"),
+    )
+    evidence = " ".join(
+        f"{record.get('違法法規法條') or ''} {record.get('違反法規內容') or ''}"
+        for record in records
+    )
+    matches = [f"候選紀錄涉及「{topic}」。{advice}" for topic, advice in topics if topic in evidence]
+    if matches:
+        return " ".join(matches[:3])
+    law = next((record["違法法規法條"] for record in records if record.get("違法法規法條")), "")
+    return (
+        f"候選紀錄所列法條為「{law[:100]}」。請先核對處分原文與雇主身分，再詢問現行書面制度及其適用範圍。"
+        if law else "候選紀錄內容有限。請先核對處分原文與雇主身分，面試時確認書面聘僱條件。"
+    )
 
 
 @app.get("/")
@@ -132,6 +160,7 @@ def analyze_by_name(request: CompanySearchRequest):
         records = search_company_violations(company_name)
 
         statistics = calculate_statistics(records)
+        risk = company_risk(company_name)
 
     except Exception:
         traceback.print_exc()
@@ -146,6 +175,16 @@ def analyze_by_name(request: CompanySearchRequest):
         "status": "success",
         "company_name": company_name,
         "record_count": len(records),
+        "risk": risk,
+        "penalty_cases": [
+            {
+                "date": row.get("處分日期"),
+                "number": row.get("處分字號"),
+                "law": row.get("違法法規法條"),
+                "content": row.get("違反法規內容"),
+            }
+            for row in records[:5]
+        ],
         "statistics": statistics,
         "records": records,
         "analysis": None,
@@ -164,11 +203,20 @@ def analyze_by_name(request: CompanySearchRequest):
 
         return response
 
+    if not request.generate_ai:
+        response["status"] = "record_advice"
+        response["analysis"] = default_analysis(
+            f"查到 {len(records)} 筆候選裁罰紀錄，請核對雇主名稱與處分原文。"
+        )
+        response["analysis"]["job_seeker_advice"] = evidence_advice(records)
+        return response
+
     # 4. 整理提供給 AI 的資料
     company_data = build_ai_payload(
         company_name,
         records,
-        statistics
+        statistics,
+        advice_prompt=request.advice_prompt
     )
 
     # 5. 呼叫 Groq AI
@@ -204,4 +252,13 @@ def analyze_by_name(request: CompanySearchRequest):
         )
 
     # 6. 回傳完整結果
+    if response["status"] == "partial_success":
+        response["warning"] += " 下方求職建議由公開裁罰紀錄的規則比對提供。"
+        report = response["analysis"]
+        laws = list(statistics.get("各法條紀錄次數", {}))[:3]
+        report["summary"] = f"查到 {len(records)} 筆候選裁罰紀錄，請先核對雇主名稱與處分原文。"
+        if laws:
+            report["violation_types"] = "候選紀錄所列法條：" + "、".join(laws)
+        report["risk_analysis"] = "可將候選紀錄涉及的議題列為面試查證重點。"
+        report["job_seeker_advice"] = evidence_advice(records)
     return response

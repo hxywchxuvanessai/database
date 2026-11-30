@@ -20,6 +20,7 @@ MODEL = os.getenv(
 REQUIRED_FIELDS = [
     "summary",
     "violation_types",
+    "penalty_explanation",
     "risk_analysis",
     "job_seeker_advice",
     "conclusion"

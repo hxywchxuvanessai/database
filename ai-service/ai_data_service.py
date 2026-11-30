@@ -4,7 +4,7 @@ import json
 MAX_AI_RECORDS = 10
 
 
-def build_ai_payload(company_name, records, statistics):
+def build_ai_payload(company_name, records, statistics, advice_prompt=None):
     """建立精簡的 AI 分析資料，不影響原始查詢結果。"""
 
     samples = []
@@ -19,19 +19,20 @@ def build_ai_payload(company_name, records, statistics):
 
         samples.append({
             "處分日期": record.get("處分日期"),
+            "處分字號": record.get("處分字號"),
             "違反法條": str(law)[:200],
             "違規內容": str(
                 record.get("違反法規內容") or ""
-            )[:100],
+            )[:320],
             "罰鍰金額": record.get("罰鍰金額"),
             "名稱比對類型": record.get("名稱比對類型")
         })
 
     payload = {
         "查詢企業名稱": company_name,
-        "資料來源": "勞基法違規資料表",
+        "資料來源": "七張公開勞動裁罰資料表",
         "查詢限制": (
-            "最多50筆候選紀錄，僅依名稱搜尋，"
+            "最多50筆候選紀錄，優先比對完整名稱，"
             "尚未確認企業身分"
         ),
         "候選紀錄總筆數": len(records),
@@ -45,6 +46,9 @@ def build_ai_payload(company_name, records, statistics):
             "不得自行重新計算或捏造統計數字。"
         )
     }
+
+    if advice_prompt and advice_prompt.strip():
+        payload["求職建議提問"] = advice_prompt.strip()
 
     return json.dumps(
         payload,

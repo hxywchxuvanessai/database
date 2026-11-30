@@ -1,11 +1,18 @@
 
 "use strict";
 
+const mapParams = new URLSearchParams(window.location.search);
+if (mapParams.get("embed") === "1") {
+  document.body.classList.add("embedded-map");
+  if (mapParams.get("q")?.trim()) document.body.classList.add("with-results");
+}
+
 // =====================================
 // 1. 初始化 Leaflet 地圖
 // =====================================
 
-const map = L.map("map").setView([23.7, 120.95], 7);
+const taiwanBounds = [[21.85, 118.15], [26.40, 122.15]];
+const map = L.map("map").fitBounds(taiwanBounds, { padding: [16, 16], maxZoom: 8 });
 
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19,
@@ -25,11 +32,153 @@ const statusLine = document.getElementById("status");
 const resultsContainer = document.getElementById("results");
 
 const markerLayer = L.layerGroup().addTo(map);
+const overviewLayer = L.layerGroup().addTo(map);
 const markersByAddress = new Map();
+const coverage = document.getElementById("map-coverage");
+let overviewLocations = [];
+let overviewRegions = {};
+const overviewAddresses = new Map();
+const regionButton = document.getElementById("show-regions");
+let regionMode = false;
+// Approximate label anchors; regional markers represent counts, not addresses.
+const countyAnchors = {
+  台北市: [25.08, 121.56], 新北市: [24.91, 121.47], 基隆市: [25.16, 121.76],
+  桃園市: [24.93, 121.26], 新竹市: [24.80, 120.96], 新竹縣: [24.72, 121.13],
+  苗栗縣: [24.51, 120.86], 台中市: [24.23, 120.83], 彰化縣: [24.01, 120.48],
+  南投縣: [23.89, 120.92], 雲林縣: [23.70, 120.39], 嘉義縣: [23.46, 120.31],
+  嘉義市: [23.48, 120.48], 台南市: [23.20, 120.33], 高雄市: [22.92, 120.50],
+  屏東縣: [22.47, 120.63], 宜蘭縣: [24.68, 121.74], 花蓮縣: [23.80, 121.49],
+  台東縣: [22.86, 121.13], 澎湖縣: [23.57, 119.56], 金門縣: [24.44, 118.33],
+  連江縣: [26.16, 119.95],
+};
 
 let currentRequestId = 0;
 let geoBusy = false;
 let lastGeoRequest = 0;
+
+function companyPage(name) {
+  return "/company?name=" + encodeURIComponent(name);
+}
+
+function recordCompanyLink(record) {
+  const link = document.createElement("a");
+  const name = record.business_name || (record.employer_name || "").replace(/\s*[(（][^()（）]*[)）]\s*$/, "").trim();
+  link.href = companyPage(name || record.employer_name || "");
+  link.target = "_top";
+  link.textContent = "查看公司頁：避雷指數與求職建議";
+  return link;
+}
+
+function riskLevel(score) {
+  if (!Number.isFinite(score)) return { color: "unknown", label: "尚未計算" };
+  if (score >= 60) return { color: "high", label: "高" };
+  if (score >= 30) return { color: "medium", label: "中" };
+  return { color: "low", label: "低" };
+}
+
+function overviewPopup(locations) {
+  const content = document.createElement("div");
+  content.className = "overview-popup";
+  for (const [, , employers] of locations) {
+    for (const [name, address, count, score] of employers) {
+      const item = document.createElement("p");
+      const title = document.createElement("a");
+      title.textContent = name;
+      title.href = companyPage(name);
+      title.target = "_top";
+      item.append(title, document.createElement("br"), address, document.createElement("br"),
+        `裁罰案件 ${count} 筆 · 避雷指數 ${score ?? "—"}（${riskLevel(score).label}）`);
+      content.append(item);
+    }
+  }
+  return content;
+}
+
+function renderOverview() {
+  if (!map.hasLayer(overviewLayer)) return;
+  overviewLayer.clearLayers();
+  if (regionMode) {
+    for (const [county, [total, mapped]] of Object.entries(overviewRegions)) {
+      if (!countyAnchors[county]) continue;
+      const popup = document.createElement("p");
+      popup.textContent = `${county}：${total.toLocaleString("zh-TW")} 個雇主有唯一候選營登地址，${mapped.toLocaleString("zh-TW")} 個已有門牌點位。標記代表縣市統計。`;
+      L.marker(countyAnchors[county], {
+        icon: L.divIcon({ className: "overview-pin risk-unknown", html: String(total), iconSize: [46, 32] }),
+        title: `${county}縣市統計`,
+      }).addTo(overviewLayer).bindPopup(popup, { autoPan: false });
+    }
+    return;
+  }
+  const bounds = map.getBounds().pad(0.15);
+  const zoom = map.getZoom();
+  const groups = new Map();
+  for (const location of overviewLocations) {
+    const [lat, lon] = location;
+    if (!bounds.contains([lat, lon])) continue;
+    const point = map.project([lat, lon], zoom);
+    const key = zoom >= 17 ? `${lat},${lon}` : `${Math.floor(point.x / 58)},${Math.floor(point.y / 58)}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(location);
+  }
+  for (const locations of groups.values()) {
+    const count = locations.reduce((sum, [, , employers]) => sum + employers.length, 0);
+    const scores = locations.flatMap(([, , employers]) => employers.map(employer => employer[3])).filter(Number.isFinite);
+    const score = scores.length ? Math.max(...scores) : null;
+    const level = riskLevel(score);
+    const groupBounds = L.latLngBounds(locations.map(([lat, lon]) => [lat, lon]));
+    const size = count > 99 ? 42 : 33;
+    const marker = L.marker(groupBounds.getCenter(), {
+      icon: L.divIcon({ className: `overview-pin risk-${level.color}`, html: String(count === 1 ? score ?? "—" : count), iconSize: [size, size] }),
+      title: count === 1 ? `避雷指數 ${score ?? "—"}（${level.label}）` : `${count} 個雇主名稱，最高分 ${score ?? "—"}`,
+    }).addTo(overviewLayer);
+    if (locations.length > 1) {
+      marker.on("click", () => map.fitBounds(groupBounds, { maxZoom: 17, padding: [35, 35] }));
+    } else if (count === 1) {
+      const name = locations[0][2][0][0];
+      marker.getElement()?.setAttribute("aria-label", `查看 ${name}，避雷指數 ${score ?? "尚未計算"}`);
+      marker.on("click", () => window.top.location.assign(companyPage(name)));
+    } else {
+      marker.bindPopup(() => overviewPopup(locations), { maxWidth: 340, autoPan: false });
+    }
+  }
+}
+
+async function loadOverview() {
+  coverage.hidden = false;
+  coverage.textContent = "載入已比對門牌的裁罰雇主…";
+  try {
+    const response = await fetch("/static/company-locations.json");
+    if (!response.ok) throw new Error("Map snapshot unavailable");
+    const data = await response.json();
+    overviewLocations = data.locations;
+    overviewRegions = data.regions || {};
+    regionButton.disabled = Object.keys(overviewRegions).length === 0;
+    for (const [lat, lon, employers] of overviewLocations) {
+      for (const [, address] of employers) {
+        overviewAddresses.set(address, {
+          lat, lon, display_name: address, source: data.sources.join("、"), accuracy: "geocoded"
+        });
+      }
+    }
+    const n = value => value.toLocaleString("zh-TW");
+    coverage.textContent = `已標示 ${n(data.mappedEmployers)}／${n(data.employers)} 個裁罰雇主名稱；${n(data.matchedAddresses)} 個名稱有唯一候選地址。座標來源：${data.sources.join("、")}。`;
+    coverage.title = "點位是候選營業登記地址，實際違規地點以原始裁罰資料為準。";
+    renderOverview();
+  } catch {
+    coverage.textContent = "批次位置資料暫時無法載入。";
+  }
+}
+
+map.on("moveend", renderOverview);
+const overviewReady = loadOverview();
+regionButton.addEventListener("click", () => {
+  regionMode = !regionMode;
+  regionButton.setAttribute("aria-pressed", String(regionMode));
+  regionButton.textContent = regionMode ? "顯示門牌點位" : "全台縣市統計";
+  overviewLayer.addTo(map);
+  if (regionMode) map.fitBounds(taiwanBounds, { padding: [16, 16], maxZoom: 8 });
+  renderOverview();
+});
 
 
 // =====================================
@@ -104,7 +253,8 @@ function addPopupLine(popup, text, heading = false) {
 
 function showMarker(record, geocode) {
 
-  const key = record.business_address;
+  const companyLink = recordCompanyLink(record);
+  const key = JSON.stringify([record.business_address, companyLink.href]);
 
   const latitude = Number(geocode.lat);
   const longitude = Number(geocode.lon);
@@ -123,6 +273,7 @@ function showMarker(record, geocode) {
   const popup = document.createElement("div");
 
   addPopupLine(popup, record.employer_name, true);
+  popup.append(companyLink);
 
   addPopupLine(
     popup,
@@ -165,7 +316,7 @@ function showMarker(record, geocode) {
 
     addPopupLine(
       popup,
-      "座標來源：OpenStreetMap Nominatim"
+      `座標來源：${geocode.source || "OpenStreetMap Nominatim"}`
     );
   }
 
@@ -191,6 +342,8 @@ function showMarker(record, geocode) {
     marker.bindPopup(popup, {
       maxWidth: 320
     });
+    marker.on("click", () => window.top.location.assign(companyLink.href));
+    marker.getElement()?.setAttribute("aria-label", "開啟公司頁：" + (record.business_name || record.employer_name));
 
     markersByAddress.set(key, marker);
   }
@@ -273,9 +426,12 @@ function buildAddressQueries(address) {
     ""
   ).trim();
 
-  // 第三組：移除里、村名稱
+  // 保留縣市和鄉鎮市區，只移除行政區與街道之間的里、村名稱。
   const noNeighborhood = noFloor
-    .replace(/[\u4e00-\u9fff]{1,6}(?:里|村)/g, "")
+    .replace(
+      /^(.+?[縣市].+?[區鄉鎮市])\s*[\p{Script=Han}]{1,6}?[里村](?:\s*\d+鄰)?\s*(?=[\p{Script=Han}]+(?:大道|路|街|巷|弄))/u,
+      "$1"
+    )
     .replace(/\s+/g, " ")
     .trim();
 
@@ -431,6 +587,9 @@ function knownAddressFallback(address) {
 // =====================================
 
 async function lookupAddress(address) {
+  await overviewReady;
+  const matched = overviewAddresses.get(address);
+  if (matched) return matched;
 
   // 先查快取
   const cached = cachedGeocode(address);
@@ -467,7 +626,7 @@ async function lookupAddress(address) {
   }
 
   throw new Error(
-    "找不到此地址的座標，已嘗試完整地址、移除樓層及移除里別，請人工核對地址"
+    "OpenStreetMap 未回傳此門牌的可用座標"
   );
 }
 
@@ -487,6 +646,7 @@ function renderRecord(record) {
     record.employer_name || "未提供名稱";
 
   card.append(title);
+  if (record.business_name || record.employer_name) card.append(recordCompanyLink(record));
 
   addInfo(
     card,
@@ -583,7 +743,17 @@ function renderRecord(record) {
           if (searchAtClick === currentRequestId) {
 
             message.textContent =
-              `定位失敗：${error.message}`;
+              `定位失敗：${error.message}。`;
+
+            const mapSearch = document.createElement("a");
+            const url = new URL("https://www.google.com/maps/search/");
+            url.searchParams.set("api", "1");
+            url.searchParams.set("query", buildAddressQueries(record.business_address).at(-1));
+            mapSearch.href = url.toString();
+            mapSearch.target = "_blank";
+            mapSearch.rel = "noopener noreferrer";
+            mapSearch.textContent = "用 Google 地圖核對候選地址";
+            message.append(" ", mapSearch);
           }
 
         } finally {
@@ -626,6 +796,7 @@ form.addEventListener("submit", async event => {
 
   const thisRequest = ++currentRequestId;
 
+  overviewLayer.remove();
   resultsContainer.replaceChildren();
 
   clearMap();
@@ -706,7 +877,15 @@ document.getElementById("reset-map").addEventListener(
   "click",
   () => {
 
-    map.setView([23.7, 120.95], 7);
+    map.fitBounds(taiwanBounds, { padding: [16, 16], maxZoom: 8 });
+    overviewLayer.addTo(map);
+    renderOverview();
 
   }
 );
+
+const initialKeyword = mapParams.get("q")?.trim();
+if (initialKeyword && initialKeyword.length <= keywordInput.maxLength) {
+  keywordInput.value = initialKeyword;
+  form.requestSubmit();
+}

@@ -1,2 +1,4 @@
 /backend/build/
 /backend/vcpkg_installed/
+/backend/static/company-locations.json
+/backend/static/company-locations.tmp
