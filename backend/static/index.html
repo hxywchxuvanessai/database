@@ -41,14 +41,15 @@
         <button type="button" id="show-regions" class="quiet-btn" aria-pressed="false" disabled>全台縣市統計</button>
         <button type="button" id="reset-map" class="quiet-btn">回到全台</button>
       </div>
-      <div id="map" role="application" aria-label="台灣地圖"></div>
       <div class="risk-legend" aria-label="避雷指數圖例">
         <strong>避雷指數（暫定分級）</strong>
         <span class="risk-low">低 0–&lt;30</span>
         <span class="risk-medium">中 30–&lt;60</span>
         <span class="risk-high">高 60–100</span>
-        <span>單點顯示分數，群組顯示雇主數及最高分顏色</span>
+        <span class="risk-unknown">待計分</span>
+        <span>縮小看區域公司數，放大看公司分級</span>
       </div>
+      <div id="map" role="application" aria-label="台灣地圖"></div>
       <p id="map-coverage" class="map-coverage" role="status" hidden></p>
       <div class="map-foot">
         <strong>重要聲明：</strong>名稱配對與地理編碼結果僅供初步查詢，可能存在同名、分店或地址偏差；請核對原始處分與登記資料。

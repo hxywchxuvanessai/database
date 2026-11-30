@@ -44,6 +44,9 @@ button:disabled { cursor: not-allowed; opacity: .56; }
   box-shadow: 0 2px 7px #24314f65; font-weight: 800;
 }
 .overview-popup { max-height: 240px; overflow: auto; padding-right: 5px; }
+.overview-count { background: #403786; }
+.overview-company { box-shadow: 0 1px 5px #24314f80; }
+.company-map-details { margin: 7px 0; padding: 6px; background: #f2f5fa; }
 .risk-legend { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 12px; font-size: 13px; }
 .risk-legend span[class] { padding: 2px 6px; border-radius: 4px; color: white; }
 .risk-low { background: #23704f; }
@@ -79,8 +82,8 @@ button:disabled { cursor: not-allowed; opacity: .56; }
 .embedded-map .status { margin: 4px 0 12px; }
 .embedded-map .results { max-height: calc(100vh - 65px); }
 .embedded-map .map-panel { position: relative; min-height: 0; }
-.embedded-map .map-top { position: absolute; top: 12px; right: 12px; z-index: 1; padding: 0; }
-.embedded-map #map { flex: none; height: calc(100vh - 102px); min-height: 300px; margin: 0; border-radius: 0; }
+.embedded-map .map-top { justify-content: flex-end; padding: 6px 12px 0; }
+.embedded-map #map { flex: none; height: calc(100vh - 146px); min-height: 250px; margin: 0; border-radius: 0; }
 .embedded-map .map-foot { padding: 7px 12px; }
 .embedded-map .map-foot span { display: none; }
 @media (max-width: 700px) {

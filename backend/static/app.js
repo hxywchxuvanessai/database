@@ -38,6 +38,8 @@ const coverage = document.getElementById("map-coverage");
 let overviewLocations = [];
 let overviewRegions = {};
 const overviewAddresses = new Map();
+const overviewCompanies = new Map();
+const companyPointZoom = 17;
 const regionButton = document.getElementById("show-regions");
 let regionMode = false;
 // Approximate label anchors; regional markers represent counts, not addresses.
@@ -62,11 +64,14 @@ function companyPage(name) {
 
 function recordCompanyLink(record) {
   const link = document.createElement("a");
-  const name = record.business_name || (record.employer_name || "").replace(/\s*[(（][^()（）]*[)）]\s*$/, "").trim();
-  link.href = companyPage(name || record.employer_name || "");
+  link.href = companyPage(recordCompanyName(record));
   link.target = "_top";
-  link.textContent = "查看公司頁：避雷指數與求職建議";
+  link.textContent = "完整裁罰紀錄與 AI 分析";
   return link;
+}
+
+function recordCompanyName(record) {
+  return record.business_name || (record.employer_name || "").replace(/\s*[(（][^()（）]*[)）]\s*$/, "").trim();
 }
 
 function riskLevel(score) {
@@ -74,6 +79,34 @@ function riskLevel(score) {
   if (score >= 60) return { color: "high", label: "高" };
   if (score >= 30) return { color: "medium", label: "中" };
   return { color: "low", label: "低" };
+}
+
+function companyDetailsPanel(name) {
+  const details = document.createElement("div");
+  details.className = "company-map-details";
+  details.setAttribute("aria-live", "polite");
+  details.textContent = "正在載入裁罰摘要…";
+  fetch("/api/analyze-company", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ company_name: name, generate_ai: false }),
+  }).then(async response => {
+    if (!response.ok) throw new Error("Cannot load penalty details");
+    const data = await response.json();
+    details.replaceChildren();
+    if (data.risk) {
+      addPopupLine(details, `避雷指數 ${data.risk.score}／100 · ${data.risk.level}級 · ${data.risk.case_count} 筆去重案件`, true);
+    }
+    addPopupLine(details, `候選裁罰紀錄 ${data.record_count} 筆`);
+    for (const item of (data.penalty_cases || []).slice(0, 3)) {
+      addPopupLine(details, [item.date, item.number].filter(Boolean).join(" · ") || "處分日期未提供", true);
+      if (item.law) addPopupLine(details, item.law);
+      if (item.content) addPopupLine(details, item.content);
+    }
+  }).catch(() => {
+    details.textContent = "暫時無法載入裁罰摘要，可從公司頁重試。";
+  });
+  return details;
 }
 
 function overviewPopup(locations) {
@@ -89,6 +122,20 @@ function overviewPopup(locations) {
       item.append(title, document.createElement("br"), address, document.createElement("br"),
         `裁罰案件 ${count} 筆 · 避雷指數 ${score ?? "—"}（${riskLevel(score).label}）`);
       content.append(item);
+      const open = document.createElement("a");
+      open.href = title.href;
+      open.target = "_top";
+      open.textContent = "完整裁罰紀錄與 AI 分析";
+      if (locations[0][2].length === 1) {
+        content.append(companyDetailsPanel(name), open);
+      } else {
+        const reveal = document.createElement("button");
+        reveal.type = "button";
+        reveal.className = "quiet-btn";
+        reveal.textContent = "查看裁罰摘要";
+        reveal.addEventListener("click", () => reveal.replaceWith(companyDetailsPanel(name)), { once: true });
+        content.append(reveal, " ", open);
+      }
     }
   }
   return content;
@@ -114,30 +161,34 @@ function renderOverview() {
   const groups = new Map();
   for (const location of overviewLocations) {
     const [lat, lon] = location;
-    if (!bounds.contains([lat, lon])) continue;
+    if (zoom >= companyPointZoom && !bounds.contains([lat, lon])) continue;
     const point = map.project([lat, lon], zoom);
-    const key = zoom >= 17 ? `${lat},${lon}` : `${Math.floor(point.x / 58)},${Math.floor(point.y / 58)}`;
+    const key = zoom >= companyPointZoom ? `${lat},${lon}` : `${Math.floor(point.x / 64)},${Math.floor(point.y / 64)}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(location);
   }
   for (const locations of groups.values()) {
     const count = locations.reduce((sum, [, , employers]) => sum + employers.length, 0);
-    const scores = locations.flatMap(([, , employers]) => employers.map(employer => employer[3])).filter(Number.isFinite);
-    const score = scores.length ? Math.max(...scores) : null;
-    const level = riskLevel(score);
     const groupBounds = L.latLngBounds(locations.map(([lat, lon]) => [lat, lon]));
-    const size = count > 99 ? 42 : 33;
-    const marker = L.marker(groupBounds.getCenter(), {
-      icon: L.divIcon({ className: `overview-pin risk-${level.color}`, html: String(count === 1 ? score ?? "—" : count), iconSize: [size, size] }),
-      title: count === 1 ? `避雷指數 ${score ?? "—"}（${level.label}）` : `${count} 個雇主名稱，最高分 ${score ?? "—"}`,
-    }).addTo(overviewLayer);
-    if (locations.length > 1) {
-      marker.on("click", () => map.fitBounds(groupBounds, { maxZoom: 17, padding: [35, 35] }));
-    } else if (count === 1) {
-      const name = locations[0][2][0][0];
-      marker.getElement()?.setAttribute("aria-label", `查看 ${name}，避雷指數 ${score ?? "尚未計算"}`);
-      marker.on("click", () => window.top.location.assign(companyPage(name)));
+    if (!bounds.intersects(groupBounds)) continue;
+    const center = groupBounds.getCenter();
+    if (zoom < companyPointZoom) {
+      const size = count > 999 ? 56 : count > 99 ? 46 : 35;
+      const marker = L.marker(center, {
+        icon: L.divIcon({ className: "overview-pin overview-count", html: count.toLocaleString("zh-TW"), iconSize: [size, size] }),
+        title: `區域內有 ${count} 家裁罰雇主，點擊放大`,
+      }).addTo(overviewLayer);
+      marker.on("click", () => {
+        const fitZoom = map.getBoundsZoom(groupBounds, false, L.point(70, 70));
+        map.setView(center, Math.min(companyPointZoom, Math.max(zoom + 1, fitZoom)));
+      });
     } else {
+      const scores = locations[0][2].map(employer => employer[3]).filter(Number.isFinite);
+      const level = riskLevel(scores.length ? Math.max(...scores) : null);
+      const marker = L.marker(center, {
+        icon: L.divIcon({ className: `overview-pin overview-company risk-${level.color}`, iconSize: [19, 19] }),
+        title: `${locations[0][2].map(employer => employer[0]).join("、")} · ${level.label}`,
+      }).addTo(overviewLayer);
       marker.bindPopup(() => overviewPopup(locations), { maxWidth: 340, autoPan: false });
     }
   }
@@ -154,7 +205,8 @@ async function loadOverview() {
     overviewRegions = data.regions || {};
     regionButton.disabled = Object.keys(overviewRegions).length === 0;
     for (const [lat, lon, employers] of overviewLocations) {
-      for (const [, address] of employers) {
+      for (const [name, address, , score] of employers) {
+        overviewCompanies.set(name, score);
         overviewAddresses.set(address, {
           lat, lon, display_name: address, source: data.sources.join("、"), accuracy: "geocoded"
         });
@@ -170,9 +222,14 @@ async function loadOverview() {
 }
 
 map.on("moveend", renderOverview);
+map.on("zoomend", () => {
+  if (map.getZoom() >= companyPointZoom) markerLayer.addTo(map);
+  else markerLayer.remove();
+});
 const overviewReady = loadOverview();
 regionButton.addEventListener("click", () => {
   regionMode = !regionMode;
+  map.closePopup();
   regionButton.setAttribute("aria-pressed", String(regionMode));
   regionButton.textContent = regionMode ? "顯示門牌點位" : "全台縣市統計";
   overviewLayer.addTo(map);
@@ -254,6 +311,9 @@ function addPopupLine(popup, text, heading = false) {
 function showMarker(record, geocode) {
 
   const companyLink = recordCompanyLink(record);
+  const name = recordCompanyName(record);
+  const score = overviewCompanies.get(name);
+  const level = riskLevel(score);
   const key = JSON.stringify([record.business_address, companyLink.href]);
 
   const latitude = Number(geocode.lat);
@@ -273,6 +333,7 @@ function showMarker(record, geocode) {
   const popup = document.createElement("div");
 
   addPopupLine(popup, record.employer_name, true);
+  addPopupLine(popup, Number.isFinite(score) ? `避雷指數 ${score}／100 · ${level.label}級` : "避雷指數可在公司頁查詢");
   popup.append(companyLink);
 
   addPopupLine(
@@ -334,25 +395,22 @@ function showMarker(record, geocode) {
 
   } else {
 
-    marker = L.marker([
-      latitude,
-      longitude
-    ]).addTo(markerLayer);
+    marker = L.marker([latitude, longitude], {
+      icon: L.divIcon({ className: `overview-pin overview-company risk-${level.color}`, iconSize: [23, 23] }),
+      title: name,
+      zIndexOffset: 100,
+    }).addTo(markerLayer);
 
     marker.bindPopup(popup, {
       maxWidth: 320
     });
-    marker.on("click", () => window.top.location.assign(companyLink.href));
-    marker.getElement()?.setAttribute("aria-label", "開啟公司頁：" + (record.business_name || record.employer_name));
 
     markersByAddress.set(key, marker);
   }
 
   // 附近參考座標使用較低縮放，避免誤認為精確門牌
-  const zoomLevel =
-    geocode.accuracy === "approximate" ? 16 : 17;
-
-  map.setView([latitude, longitude], zoomLevel);
+  map.setView([latitude, longitude], companyPointZoom);
+  markerLayer.addTo(map);
 
   marker.openPopup();
 }
@@ -796,7 +854,6 @@ form.addEventListener("submit", async event => {
 
   const thisRequest = ++currentRequestId;
 
-  overviewLayer.remove();
   resultsContainer.replaceChildren();
 
   clearMap();
