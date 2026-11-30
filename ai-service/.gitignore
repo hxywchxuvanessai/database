@@ -1,0 +1,28 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Secrets
+.env
+!.env.example
+
+# Backups
+backups/
+*.bak
+
+# macOS
+.DS_Store
+
+# IDE
+.vscode/
+
+# Logs
+*.log
