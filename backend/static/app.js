@@ -59,7 +59,7 @@ let geoBusy = false;
 let lastGeoRequest = 0;
 
 function companyPage(name) {
-  return "/company?name=" + encodeURIComponent(name);
+  return  "/static/company.html?name=" + encodeURIComponent(name);
 }
 
 function recordCompanyLink(record) {
@@ -180,7 +180,8 @@ function renderOverview() {
       }).addTo(overviewLayer);
       marker.on("click", () => {
         const fitZoom = map.getBoundsZoom(groupBounds, false, L.point(70, 70));
-        map.setView(center, Math.min(companyPointZoom, Math.max(zoom + 1, fitZoom)));
+        setPermanentFocusPin(lat, lon, q || addr || '定位位置', addr || '', q ? '公司：' + q : '');
+      map.setView(center, Math.min(companyPointZoom, Math.max(zoom + 1, fitZoom)));
       });
     } else {
       const scores = locations[0][2].map(employer => employer[3]).filter(Number.isFinite);
@@ -215,8 +216,9 @@ async function loadOverview() {
     const n = value => value.toLocaleString("zh-TW");
     coverage.textContent = `已標示 ${n(data.mappedEmployers)}／${n(data.employers)} 個裁罰雇主名稱；${n(data.matchedAddresses)} 個名稱有唯一候選地址。座標來源：${data.sources.join("、")}。`;
     coverage.title = "點位是候選營業登記地址，實際違規地點以原始裁罰資料為準。";
-    renderOverview();
-  } catch {
+renderOverview();
+focusCompanyByQuery(mapParams.get("q") || "", mapParams.get("addr") || "");
+} catch {
     coverage.textContent = "批次位置資料暫時無法載入。";
   }
 }
@@ -226,7 +228,30 @@ map.on("zoomend", () => {
   if (map.getZoom() >= companyPointZoom) markerLayer.addTo(map);
   else markerLayer.remove();
 });
+
+const permanentFocusLayer = L.layerGroup().addTo(map);
+let permanentFocusState = null;
+function renderPermanentFocusPin() {
+  if (!permanentFocusState) return;
+  const { lat, lon, html } = permanentFocusState;
+  permanentFocusLayer.clearLayers();
+  const halo = L.circleMarker([lat, lon], { radius: 14, color: '#3c3784', weight: 2, fillColor: '#3c3784', fillOpacity: 0.2, interactive: false });
+  const dot = L.circleMarker([lat, lon], { radius: 8, color: '#ffffff', weight: 2.5, fillColor: '#e11d48', fillOpacity: 1 });
+  dot.bindPopup(html, { closeButton: true, autoPan: true });
+  dot.on('click', () => dot.openPopup());
+  halo.addTo(permanentFocusLayer);
+  dot.addTo(permanentFocusLayer);
+  if (!map.hasLayer(permanentFocusLayer)) permanentFocusLayer.addTo(map);
+}
+function setPermanentFocusPin(lat, lon, titleText, addrText, extraText) {
+  if (typeof lat !== 'number' || typeof lon !== 'number' || Number.isNaN(lat) || Number.isNaN(lon)) return;
+  const html = ['<div style=min-width:180px;line-height:1.5>', '<strong>' + String(titleText || '定位位置') + '</strong>', addrText ? '<div>地址：' + String(addrText) + '</div>' : '', '<div>座標：' + lat.toFixed(5) + ', ' + lon.toFixed(5) + '</div>', extraText ? '<div>' + String(extraText) + '</div>' : '', '</div>'].filter(Boolean).join('');
+  permanentFocusState = { lat, lon, html };
+  renderPermanentFocusPin();
+}
+map.on('zoomend moveend layerremove', () => { if (permanentFocusState) renderPermanentFocusPin(); });
 const overviewReady = loadOverview();
+focusCompanyByQuery(mapParams.get("q") || "", mapParams.get("addr") || "");
 regionButton.addEventListener("click", () => {
   regionMode = !regionMode;
   map.closePopup();
@@ -317,6 +342,7 @@ function showMarker(record, geocode) {
   const key = JSON.stringify([record.business_address, companyLink.href]);
 
   const latitude = Number(geocode.lat);
+  setTimeout(() => { if (Number.isFinite(Number(geocode.lat)) && Number.isFinite(Number(geocode.lon))) setPermanentFocusPin(Number(geocode.lat), Number(geocode.lon), name || record.business_name || "定位位置", record.business_address || "", Number.isFinite(score) ? "避雷指數 " + score + "／100 · " + level.label + "級" : ""); }, 0);
   const longitude = Number(geocode.lon);
 
   if (
@@ -493,11 +519,22 @@ function buildAddressQueries(address) {
     .replace(/\s+/g, " ")
     .trim();
 
+  // 第四組：移除「巷、弄」後的門牌，只保留到「路/街/大道」
+  const roadOnly = noNeighborhood
+    .replace(/\d+(?:之\d+)?巷.*$/, "")
+    .replace(/\d+(?:之\d+)?號.*$/, "")
+    .trim();
+
+  // 第五組：只保留「縣市＋行政區」作為最後保底
+  const districtOnly = (noNeighborhood.match(/^(.+?[縣市].+?[區鄉鎮市])/) || [])[1] || "";
+
   // 去除重複搜尋條件
   return [...new Set([
     fullAddress,
     noFloor,
-    noNeighborhood
+    noNeighborhood,
+    roadOnly,
+    districtOnly
   ])]
     .filter(Boolean)
     .map(item => `${item}, 台灣`);
@@ -660,15 +697,16 @@ async function lookupAddress(address) {
   const queries = buildAddressQueries(address);
 
   // 依序搜尋 Nominatim
-  for (const query of queries) {
-
+  for (let i = 0; i < queries.length; i++) {
+    const query = queries[i];
     const place = await searchNominatim(query);
 
     if (place) {
-
-      // 精確度仍須人工核對，但保留服務回傳座標
+      if (/號/.test(address) && !/號/.test(query)) {
+        place.accuracy = "approximate";
+        place.source = "OpenStreetMap 路段／行政區參考座標";
+      }
       saveGeocode(address, place);
-
       return place;
     }
   }
@@ -945,4 +983,103 @@ const initialKeyword = mapParams.get("q")?.trim();
 if (initialKeyword && initialKeyword.length <= keywordInput.maxLength) {
   keywordInput.value = initialKeyword;
   form.requestSubmit();
+}
+
+function normalizeQueryCompany(value) {
+return String(value || "").replace(/\s*[(（][^()（）]*[)）]\s*$/g, "").replace(/\s+/g, "").trim();
+}
+
+async function focusCompanyByQuery(rawQuery, directAddress) {
+const directAddr = String(directAddress || "").trim();
+if (directAddr) {
+try {
+  if (coverage) {
+    coverage.hidden = false;
+    coverage.textContent = "正在依地址定位：" + directAddr;
+  }
+  const geocode = await lookupAddress(directAddr);
+  regionMode = false;
+  if (regionButton) {
+    regionButton.setAttribute("aria-pressed", "false");
+    regionButton.textContent = "全台縣市統計";
+  }
+  showMarker({ business_name: String(rawQuery || "").trim(), business_address: directAddr }, geocode);
+  if (coverage) {
+    coverage.textContent = "已定位到地址：" + directAddr;
+  }
+  return true;
+} catch (err) {
+  if (coverage) {
+    coverage.textContent = "無法定位地址「" + directAddr + "」：" + (err && err.message ? err.message : "查無座標");
+  }
+}
+}
+const rawTrim = String(rawQuery || "").trim();
+const cleanQuery = normalizeQueryCompany(rawTrim);
+if (!cleanQuery) return false;
+
+if (Array.isArray(overviewLocations) && overviewLocations.length > 0) {
+for (const location of overviewLocations) {
+  const [lat, lon, employers] = location;
+  if (!Array.isArray(employers)) continue;
+  const matched = employers.some(([name]) => {
+    const n1 = String(name || "").replace(/\s+/g, "").trim();
+    const n2 = normalizeQueryCompany(name);
+    return n1 === cleanQuery || n2 === cleanQuery || n1.includes(cleanQuery) || n2.includes(cleanQuery);
+  });
+  if (matched && Number.isFinite(Number(lat)) && Number.isFinite(Number(lon))) {
+    regionMode = false;
+    if (regionButton) {
+      regionButton.setAttribute("aria-pressed", "false");
+      regionButton.textContent = "全台縣市統計";
+    }
+    map.setView([Number(lat), Number(lon)], companyPointZoom);
+    renderOverview();
+    return true;
+  }
+}
+}
+
+try {
+if (coverage) {
+  coverage.hidden = false;
+  coverage.textContent = "正在依「" + rawTrim + "」查詢公司地址並定位地圖…";
+}
+const response = await fetch("/api/penalties?q=" + encodeURIComponent(cleanQuery));
+if (!response.ok) throw new Error("API status " + response.status);
+const payload = await response.json();
+const rows = Array.isArray(payload) ? payload : (payload.records || payload.data || []);
+const matchedRecord = rows.find(item => {
+  const addr = String(item.business_address || "").trim();
+  if (!addr) return false;
+  const n1 = String(item.business_name || item.employer_name || "").replace(/\s+/g, "").trim();
+  const n2 = normalizeQueryCompany(item.business_name || item.employer_name || "");
+  return n1 === cleanQuery || n2 === cleanQuery || n1.includes(cleanQuery) || n2.includes(cleanQuery);
+}) || rows.find(item => String(item.business_address || "").trim());
+
+if (!matchedRecord || !String(matchedRecord.business_address || "").trim()) {
+  if (coverage) {
+    coverage.textContent = "查無「" + rawTrim + "」的登記地址，無法定位地圖。";
+  }
+  return false;
+}
+
+const address = String(matchedRecord.business_address).trim();
+const geocode = await lookupAddress(address);
+regionMode = false;
+if (regionButton) {
+  regionButton.setAttribute("aria-pressed", "false");
+  regionButton.textContent = "全台縣市統計";
+}
+showMarker(matchedRecord, geocode);
+if (coverage) {
+  coverage.textContent = "已依登記地址定位「" + (matchedRecord.business_name || matchedRecord.employer_name || rawTrim) + "」：" + address;
+}
+return true;
+} catch (err) {
+if (coverage) {
+  coverage.textContent = "無法定位「" + rawTrim + "」：" + (err && err.message ? err.message : "地址查詢失敗");
+}
+return false;
+}
 }

@@ -1,6 +1,8 @@
 from ai_data_service import build_ai_payload
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
+from fastapi import HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from groq import RateLimitError
 from groq_client import analyze_company
@@ -15,6 +17,7 @@ app = FastAPI(
     description="企業勞動違規紀錄 AI 分析服務",
     version="1.3.0"
 )
+app.add_middleware(CORSMiddleware, allow_origins=['*'], allow_methods=['*'], allow_headers=['*'])
 
 
 class CompanyRequest(BaseModel):
@@ -144,6 +147,7 @@ def analyze(request: CompanyRequest):
         )
 
 
+@app.post("/api/analyze-company")
 @app.post("/analyze-company")
 def analyze_by_name(request: CompanySearchRequest):
 

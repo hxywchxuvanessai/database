@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>完整裁罰紀錄與 AI 分析｜雇主「雷」達</title>
+  <style>
+    body { font-family: "Microsoft JhengHei", system-ui, sans-serif; background: #f8fafc; color: #1e293b; margin: 0; padding: 24px; }
+    .container { max-width: 920px; margin: 0 auto; }
+    .card { background: #fff; border-radius: 12px; padding: 20px 24px; margin-bottom: 18px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    h1 { margin: 0 0 8px; font-size: 24px; }
+    h2 { margin: 0 0 12px; font-size: 18px; color: #0f172a; border-left: 4px solid #6366f1; padding-left: 10px; }
+    .badge { display: inline-block; background: #eef2ff; color: #4338ca; padding: 4px 10px; border-radius: 999px; font-size: 13px; margin-right: 8px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+    .stat { background: #f1f5f9; padding: 12px; border-radius: 8px; }
+    .stat-val { font-size: 20px; font-weight: bold; color: #0f172a; }
+    .ai-box p { line-height: 1.7; margin: 8px 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { border-bottom: 1px solid #e2e8f0; padding: 10px 8px; text-align: left; vertical-align: top; }
+    th { background: #f8fafc; }
+    .back { display: inline-block; margin-bottom: 14px; color: #4f46e5; text-decoration: none; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <a class="back" href="/static/index.html">← 返回查詢地圖</a>
+    <div class="card">
+      <h1 id="title">載入分析中...</h1>
+      <div id="meta"></div>
+    </div>
+    <div id="content"></div>
+  </div>
+  <script>
+    const params = new URLSearchParams(location.search); const name = params.get("name") || ""; const apiBase = (params.get("api") || "https://occasion-motel-employed-participation.trycloudflare.com").replace(/\/$/, "");
+    document.getElementById("title").textContent = name || "未指定企業名稱";
+    async function load() {
+      if (!name) return;
+      try {
+        const res = await fetch(`${apiBase}/analyze-company`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ company_name: name, advice_prompt: name, generate_ai: true })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "查詢失敗");
+        const st = data.statistics || {};
+        const ai = data.analysis || {};
+        document.getElementById("meta").innerHTML =
+          `<span class="badge">裁罰筆數：${data.record_count ?? 0} 筆</span>` +
+          `<span class="badge">累計罰鍰：NT$ ${(st["已知罰鍰金額合計"] ?? 0).toLocaleString()}</span>` +
+          `<span class="badge">最近處分：${st["最近處分日期"] || "無"}</span>`;
+        const rows = (data.records || []).map(r => `
+          <tr>
+            <td>${r["處分日期"] || ""}</td>
+            <td>${r["主管機關"] || ""}</td>
+            <td>${r["違法法規法條"] || ""}</td>
+            <td>${r["違反法規內容"] || ""}</td>
+            <td>${r["罰鍰金額"] || ""}</td>
+          </tr>`).join("");
+        document.getElementById("content").innerHTML = `
+          <div class="card ai-box">
+            <h2>AI 勞動風險與求職評估</h2>
+            <p><strong>總結：</strong>${ai.summary || "無"}</p>
+            <p><strong>主要違規類型：</strong>${ai.violation_types || "無"}</p>
+            <p><strong>處分內容說明：</strong>${ai.penalty_explanation || "無"}</p>
+            <p><strong>風險分析：</strong>${ai.risk_analysis || "無"}</p>
+            <p><strong>求職者面試建議：</strong>${ai.job_seeker_advice || "無"}</p>
+            <p><strong>綜合結論：</strong>${ai.conclusion || "無"}</p>
+          </div>
+          <div class="card">
+            <h2>完整裁罰紀錄明細</h2>
+            <table>
+              <thead><tr><th>處分日期</th><th>主管機關</th><th>違法法條</th><th>違反內容</th><th>罰鍰</th></tr></thead>
+              <tbody>${rows || '<tr><td colspan="5">查無裁罰紀錄</td></tr>'}</tbody>
+            </table>
+          </div>`;
+      } catch (e) {
+        document.getElementById("content").innerHTML = `<div class="card">載入失敗：${e.message || e} <br><small>API: ${apiBase} | URL: ${location.href}</small></div>`;
+      }
+    }
+    load();
+  </script>
+</body>
+</html>

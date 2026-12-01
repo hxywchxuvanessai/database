@@ -105,7 +105,7 @@ int main() {
 
             "127.0.0.1",
             "5432",
-            "data",
+            "employer_radar",
             "postgres",
             "5",
             nullptr
@@ -365,7 +365,7 @@ int main() {
 
     CROW_LOG_INFO << "Health: http://127.0.0.1:8080/health";
 
-    app.bindaddr("127.0.0.1")
+    app.bindaddr("0.0.0.0")
        .port(8080)
        .run();
 
