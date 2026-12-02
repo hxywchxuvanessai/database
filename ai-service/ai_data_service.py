@@ -10,7 +10,7 @@ def build_ai_payload(company_name, records, statistics, advice_prompt=None):
 
     samples = []
 
-    for record in records[:MAX_AI_RECORDS]:
+    for reference, record in enumerate(records[:MAX_AI_RECORDS], start=1):
 
         law = (
             record.get("違法法規法條")
@@ -19,6 +19,7 @@ def build_ai_payload(company_name, records, statistics, advice_prompt=None):
         )
 
         samples.append({
+            "引用編號": reference,
             "處分日期": record.get("處分日期"),
             "處分字號": record.get("處分字號"),
             "違反法條": str(law)[:200],

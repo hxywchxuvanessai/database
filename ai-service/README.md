@@ -41,7 +41,8 @@ Content-Type: application/json
 Request:
 
     {
-        "company_name": "台灣積體電路製造股份有限公司"
+        "company_name": "台灣積體電路製造股份有限公司",
+        "advice_prompt": "面試時可以怎麼確認加班申報方式？"
     }
 
 Response 欄位：
@@ -52,6 +53,7 @@ Response 欄位：
 - statistics：Python 統計結果
 - records：候選違規紀錄
 - analysis：AI 分析結果
+- answer：提問的直接回答與引用的候選裁罰紀錄，有 AI 回覆時提供
 - warning：警告訊息
 
 ## API 狀態

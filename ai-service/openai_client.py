@@ -2,7 +2,7 @@ import os
 import json
 
 from dotenv import load_dotenv
-from openai import OpenAI
+from openai import Omit, OpenAI
 from prompts import SYSTEM_PROMPT
 
 load_dotenv()
@@ -13,7 +13,8 @@ REQUIRED_FIELDS = [
     "penalty_explanation",
     "risk_analysis",
     "job_seeker_advice",
-    "conclusion"
+    "conclusion",
+    "direct_answer",
 ]
 
 
@@ -26,9 +27,11 @@ def analyze_company(company_data: str) -> dict:
     if not api_key:
         raise MissingOpenAIKeyError("OPENAI_API_KEY is required")
 
-    with OpenAI(api_key=api_key, timeout=30.0, max_retries=0) as client:
+    model = os.getenv("OPENAI_MODEL", "").strip() or "gpt-5-mini"
+    with OpenAI(api_key=api_key, timeout=45.0, max_retries=0) as client:
         response = client.chat.completions.create(
-            model=os.getenv("OPENAI_MODEL", "").strip() or "gpt-5-mini",
+            model=model,
+            reasoning_effort="minimal" if model == "gpt-5-mini" else Omit(),
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": company_data},
@@ -42,8 +45,11 @@ def analyze_company(company_data: str) -> dict:
                     "strict": True,
                     "schema": {
                         "type": "object",
-                        "properties": {field: {"type": "string"} for field in REQUIRED_FIELDS},
-                        "required": REQUIRED_FIELDS,
+                        "properties": {
+                            **{field: {"type": "string"} for field in REQUIRED_FIELDS},
+                            "source_refs": {"type": "array", "items": {"type": "integer"}},
+                        },
+                        "required": [*REQUIRED_FIELDS, "source_refs"],
                         "additionalProperties": False,
                     },
                 },
@@ -81,7 +87,4 @@ def analyze_company(company_data: str) -> dict:
         if not result[field].strip():
             raise ValueError(f"欄位內容不可為空：{field}")
 
-    return {
-        field: result[field]
-        for field in REQUIRED_FIELDS
-    }
+    return result

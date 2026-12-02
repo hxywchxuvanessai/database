@@ -1,4 +1,4 @@
-from ai_data_service import build_ai_payload
+from ai_data_service import MAX_AI_RECORDS, build_ai_payload
 from penalty_law import article_notes
 
 from fastapi import FastAPI
@@ -10,6 +10,7 @@ from openai_client import MissingOpenAIKeyError, analyze_company
 from database import company_risk, search_company_violations
 from statistics_service import calculate_statistics
 import json
+import re
 import traceback
 
 
@@ -72,6 +73,17 @@ def default_analysis(message):
         "risk_analysis": "目前無法評估",
         "job_seeker_advice": "建議查閱官方公告及相關資料。",
         "conclusion": "資料不足，不代表企業沒有違規。"
+    }
+
+
+def penalty_case(row):
+    law = row.get("違法法規法條") or row.get("違反法令條款")
+    return {
+        "date": row.get("處分日期"),
+        "number": row.get("處分字號"),
+        "law": law,
+        "content": row.get("違反法規內容"),
+        "article_notes": article_notes(law),
     }
 
 
@@ -184,16 +196,8 @@ def analyze_by_name(request: CompanySearchRequest):
         "company_name": company_name,
         "record_count": len(records),
         "risk": risk,
-        "penalty_cases": [
-            {
-                "date": row.get("處分日期"),
-                "number": row.get("處分字號"),
-                "law": row.get("違法法規法條"),
-                "content": row.get("違反法規內容"),
-                "article_notes": article_notes(row.get("違法法規法條")),
-            }
-            for row in records[:5]
-        ],
+        "penalty_cases": [penalty_case(row) for row in records[:5]],
+        "answer": None,
         "statistics": statistics,
         "records": records,
         "analysis": None,
@@ -201,7 +205,7 @@ def analyze_by_name(request: CompanySearchRequest):
     }
 
     # 3. 查無相關紀錄
-    if not records:
+    if not records and (not request.generate_ai or not (request.advice_prompt or '').strip()):
 
         response["status"] = "no_records"
 
@@ -225,7 +229,7 @@ def analyze_by_name(request: CompanySearchRequest):
         company_name,
         records,
         statistics,
-        advice_prompt=request.advice_prompt
+        advice_prompt=request.advice_prompt,
     )
 
     # 5. 呼叫 OpenAI
@@ -233,6 +237,22 @@ def analyze_by_name(request: CompanySearchRequest):
         result = analyze_company(company_data)
 
         response["analysis"] = normalize_analysis(result)
+        source_refs = result.get("source_refs")
+        references = list(dict.fromkeys(
+            ref for ref in source_refs
+            if type(ref) is int and 1 <= ref <= min(len(records), MAX_AI_RECORDS)
+        ))[:3] if isinstance(source_refs, list) else []
+        response["answer"] = {
+            "text": re.sub(
+                r"【紀錄(\d{1,3})】",
+                lambda match: match[0] if int(match[1]) in references else "",
+                result["direct_answer"],
+            ),
+            "sources": [
+                {"reference": ref, **penalty_case(records[ref - 1])}
+                for ref in references
+            ],
+        }
 
     except MissingOpenAIKeyError:
         response["status"] = "partial_success"
@@ -273,7 +293,7 @@ def analyze_by_name(request: CompanySearchRequest):
         )
 
     # 6. 回傳完整結果
-    if response["status"] == "partial_success":
+    if response["status"] == "partial_success" and records:
         response["warning"] += " 下方求職建議由公開裁罰紀錄的規則比對提供。"
         report = response["analysis"]
         laws = list(statistics.get("各法條紀錄次數", {}))[:3]
