@@ -17,7 +17,7 @@ npm run build:web
 npm run serve:integrated
 ```
 
-整合服務預設只監聽本機。原生 Expo 開發時，`EXPO_PUBLIC_WORKSAFE_URL` 要指向手機可連線的整合服務 URL。原生版使用 react-native-webview 內嵌地圖，需要可連線的整合服務與包含該元件的開發版本。這次驗證本機 Web 版。
+整合服務預設只監聽本機。原生 Expo 開發時，`EXPO_PUBLIC_WORKSAFE_URL` 要指向手機可連線的整合服務 URL。手機透過同一個網址使用地圖和 AI。詳細啟動方式見前端專案 README。
 
 ## 已驗證的行為
 
@@ -38,6 +38,21 @@ npm run serve:integrated
 若有其他縣市的合法可用資料，可將門牌和 WGS84 經緯度整理成 UTF-8 CSV，欄名為 `address,longitude,latitude`，並以每份檔案各一個 `--wgs84 路徑` 加入。建議以提供機關和資料集名稱為檔名，地圖會用檔名標示來源。快照存於 `backend/static/company-locations.json`，更新裁罰、營登或門牌資料後可重跑產生。更新整合伺服器程式後需重啟該服務。
 
 統計以去除末尾括號後的裁罰雇主名稱去重。名稱須能唯一配對營登地址，且門牌須有可用座標，才會畫點。地圖顯示候選營登地址，實際違規地點以原始裁罰資料為準。
+
+## Windows 地圖後端建置範例
+
+先安裝 Visual Studio Build Tools 的 C++ 工作負載、CMake 和 vcpkg。在 database 專案根目錄執行，並將 `C:/vcpkg` 換成實際路徑。
+
+```powershell
+$env:VCPKG_ROOT = 'C:/vcpkg'
+cmake -S backend -B backend/build "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+cmake --build backend/build --config Release
+$env:PGDATABASE = 'data'
+$env:PGPASSWORD = '你的本機 PostgreSQL 密碼'
+& ./backend/build/Release/employer_radar_api.exe
+```
+
+保持地圖服務、FastAPI 和整合服務的終端機開啟。若 CMake 選用單組態產生器，執行檔會直接位於 `backend/build`。
 
 ## 避雷指數與全台檢視
 

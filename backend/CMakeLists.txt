@@ -16,9 +16,10 @@ target_link_libraries(
     employer_radar_api PRIVATE
     Crow::Crow
     PostgreSQL::PostgreSQL
-    ws2_32
-    mswsock
 )
+if(WIN32)
+    target_link_libraries(employer_radar_api PRIVATE ws2_32 mswsock)
+endif()
 
 target_compile_definitions(
     employer_radar_api PRIVATE
