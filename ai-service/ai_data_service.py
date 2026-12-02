@@ -1,4 +1,5 @@
 import json
+from penalty_law import article_notes
 
 
 MAX_AI_RECORDS = 10
@@ -21,6 +22,7 @@ def build_ai_payload(company_name, records, statistics, advice_prompt=None):
             "處分日期": record.get("處分日期"),
             "處分字號": record.get("處分字號"),
             "違反法條": str(law)[:200],
+            "法條參考說明": article_notes(law),
             "違規內容": str(
                 record.get("違反法規內容") or ""
             )[:320],

@@ -12,6 +12,7 @@
 #include <libpq-fe.h>
 
 #include <memory>
+#include <cstdlib>
 #include <string>
 #include <vector>
 #include <utility>
@@ -105,7 +106,7 @@ int main() {
 
             "127.0.0.1",
             "5432",
-            "employer_radar",
+            std::getenv("PGDATABASE") ? std::getenv("PGDATABASE") : "data",
             "postgres",
             "5",
             nullptr
@@ -365,7 +366,7 @@ int main() {
 
     CROW_LOG_INFO << "Health: http://127.0.0.1:8080/health";
 
-    app.bindaddr("0.0.0.0")
+    app.bindaddr(std::getenv("WORKSAFE_MAP_HOST") ? std::getenv("WORKSAFE_MAP_HOST") : "127.0.0.1")
        .port(8080)
        .run();
 

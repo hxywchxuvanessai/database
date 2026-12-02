@@ -1,10 +1,11 @@
 from ai_data_service import build_ai_payload
+from penalty_law import article_notes
 
 from fastapi import FastAPI
 from fastapi import HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from groq import RateLimitError
+from groq import AuthenticationError, RateLimitError
 from groq_client import analyze_company
 from database import company_risk, search_company_violations
 from statistics_service import calculate_statistics
@@ -186,6 +187,7 @@ def analyze_by_name(request: CompanySearchRequest):
                 "number": row.get("處分字號"),
                 "law": row.get("違法法規法條"),
                 "content": row.get("違反法規內容"),
+                "article_notes": article_notes(row.get("違法法規法條")),
             }
             for row in records[:5]
         ],
@@ -228,6 +230,11 @@ def analyze_by_name(request: CompanySearchRequest):
         result = analyze_company(company_data)
 
         response["analysis"] = normalize_analysis(result)
+
+    except AuthenticationError:
+        response["status"] = "partial_success"
+        response["warning"] = "Groq 拒絕目前的 API 金鑰（401），未能回答本次提問。請更新 GROQ_API_KEY 並重啟 AI 服務。"
+        response["analysis"] = default_analysis("資料庫查詢成功，AI 金鑰驗證失敗。")
 
     except RateLimitError:
 

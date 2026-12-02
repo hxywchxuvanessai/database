@@ -59,7 +59,8 @@ let geoBusy = false;
 let lastGeoRequest = 0;
 
 function companyPage(name) {
-  return  "/static/company.html?name=" + encodeURIComponent(name);
+  const page = mapParams.get("app") === "1" ? "/company" : "/static/company.html";
+  return page + "?name=" + encodeURIComponent(name);
 }
 
 function recordCompanyLink(record) {
