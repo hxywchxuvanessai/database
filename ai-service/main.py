@@ -5,8 +5,8 @@ from fastapi import FastAPI
 from fastapi import HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from groq import AuthenticationError, RateLimitError
-from groq_client import analyze_company
+from openai import AuthenticationError, RateLimitError
+from openai_client import MissingOpenAIKeyError, analyze_company
 from database import company_risk, search_company_violations
 from statistics_service import calculate_statistics
 import json
@@ -133,6 +133,9 @@ def analyze(request: CompanyRequest):
             "analysis": result
         }
 
+    except MissingOpenAIKeyError:
+        raise HTTPException(status_code=503, detail="AI 後端尚未設定 OPENAI_API_KEY")
+
     except RateLimitError:
         raise HTTPException(
             status_code=429,
@@ -225,23 +228,30 @@ def analyze_by_name(request: CompanySearchRequest):
         advice_prompt=request.advice_prompt
     )
 
-    # 5. 呼叫 Groq AI
+    # 5. 呼叫 OpenAI
     try:
         result = analyze_company(company_data)
 
         response["analysis"] = normalize_analysis(result)
 
+    except MissingOpenAIKeyError:
+        response["status"] = "partial_success"
+        response["warning"] = "請在 AI 後端的 .env 設定 OPENAI_API_KEY 並重啟服務。"
+        response["analysis"] = default_analysis("資料庫查詢成功，AI 尚未設定金鑰。")
+
     except AuthenticationError:
         response["status"] = "partial_success"
-        response["warning"] = "Groq 拒絕目前的 API 金鑰（401），未能回答本次提問。請更新 GROQ_API_KEY 並重啟 AI 服務。"
+        response["warning"] = "OpenAI 金鑰驗證失敗（401）。請更新 OPENAI_API_KEY 並重啟 AI 服務。"
         response["analysis"] = default_analysis("資料庫查詢成功，AI 金鑰驗證失敗。")
 
-    except RateLimitError:
+    except RateLimitError as error:
 
         response["status"] = "partial_success"
 
         response["warning"] = (
-            "AI 服務使用額度超限，請稍後再試。"
+            "OpenAI API 額度不足，請檢查專案帳務與用量。"
+            if error.code == "insufficient_quota"
+            else "OpenAI API 呼叫頻率達上限，請稍後再試。"
         )
 
         response["analysis"] = default_analysis(

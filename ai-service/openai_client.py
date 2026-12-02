@@ -1,21 +1,11 @@
-
 import os
 import json
 
 from dotenv import load_dotenv
-from groq import Groq
+from openai import OpenAI
 from prompts import SYSTEM_PROMPT
 
 load_dotenv()
-
-client = Groq(
-    api_key=os.getenv("GROQ_API_KEY")
-)
-
-MODEL = os.getenv(
-    "GROQ_MODEL",
-    "qwen/qwen3.8-27b"
-)
 
 REQUIRED_FIELDS = [
     "summary",
@@ -27,23 +17,38 @@ REQUIRED_FIELDS = [
 ]
 
 
-def analyze_company(company_data: str) -> dict:
+class MissingOpenAIKeyError(ValueError):
+    pass
 
-    response = client.chat.completions.create(
-        model=MODEL,
-        messages=[
-            {
-                "role": "system",
-                "content": SYSTEM_PROMPT
+
+def analyze_company(company_data: str) -> dict:
+    api_key = os.getenv("OPENAI_API_KEY", "").strip()
+    if not api_key:
+        raise MissingOpenAIKeyError("OPENAI_API_KEY is required")
+
+    with OpenAI(api_key=api_key, timeout=30.0, max_retries=0) as client:
+        response = client.chat.completions.create(
+            model=os.getenv("OPENAI_MODEL", "").strip() or "gpt-5-mini",
+            messages=[
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": company_data},
+            ],
+            store=False,
+            max_completion_tokens=4000,
+            response_format={
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "company_analysis",
+                    "strict": True,
+                    "schema": {
+                        "type": "object",
+                        "properties": {field: {"type": "string"} for field in REQUIRED_FIELDS},
+                        "required": REQUIRED_FIELDS,
+                        "additionalProperties": False,
+                    },
+                },
             },
-            {
-                "role": "user",
-                "content": company_data
-            }
-        ],
-        temperature=0.3,
-        max_completion_tokens=800
-    )
+        )
 
     choice = response.choices[0]
 
@@ -54,12 +59,6 @@ def analyze_company(company_data: str) -> dict:
 
     if not content:
         raise ValueError("AI 未回傳分析內容")
-
-    content = content.strip()
-
-    if content.startswith("```"):
-        content = content.split("\n", 1)[-1]
-        content = content.rsplit("```", 1)[0].strip()
 
     try:
         result = json.loads(content)

@@ -7,8 +7,7 @@
 - Python
 - FastAPI
 - PostgreSQL
-- Groq API
-- Qwen AI
+- OpenAI API（預設模型為 GPT-5 mini）
 - Uvicorn
 
 ## Windows 安裝方式
@@ -16,12 +15,14 @@
 1. 安裝相容版本的 Python。
 2. 準備 PostgreSQL 資料庫及相關資料表。
 3. 將 .env.example 複製為 .env。
-4. 設定資料庫連線及 Groq API Key。
+4. 設定資料庫連線，並在後端 `.env` 填入 `OPENAI_API_KEY`。金鑰可在 [OpenAI API 平台](https://platform.openai.com/api-keys) 建立，API 專案需有可用額度。
 5. 執行 start_windows.bat。
+
+已有 `.env` 的組員可以保留資料庫設定，加入 `OPENAI_API_KEY` 和 `OPENAI_MODEL` 後重啟服務。金鑰留空時仍可查詢裁罰資料。自訂模型需支援 Chat Completions 的 Structured Outputs。
 
 ## macOS 安裝方式
 
-執行：
+先完成上述資料庫與 `.env` 設定，再執行：
 
     ./start_mac.sh
 

@@ -8,7 +8,7 @@
 
 1. 在 PostgreSQL 建立 `data` 資料庫，執行 `sql/sql/01_create_tables.sql`，匯入 `worksafe_csv檔` 中對應的八份資料，並用 `sql/02_verify_counts.sql` 核對。最後執行 `sql/04_map_penalties_view.sql`。CSV 匯入時以檔案欄位順序指定匯入欄位，讓 `id` 及營登的 `created_at` 使用資料庫預設值。
 2. 用 CMake 與 vcpkg 建置 `backend`（依賴見 `backend/vcpkg.json`），啟動 `employer_radar_api`，確認 `http://127.0.0.1:8080/health` 可連線。用 `PGPASSWORD` 設定本機 PostgreSQL 密碼；資料庫名稱預設為 `data`，可用 `PGDATABASE` 調整。
-3. 將 `ai-service/.env.example` 複製成 `ai-service/.env`，填入本機資料庫密碼與有效的 Groq 金鑰，再執行 `start_windows.bat`。AI API 使用連接埠 8000。依下方步驟重建門牌座標快照，才能載入批次點位與分級標記。
+3. 依 [AI 服務安裝教學](../ai-service/README.md) 設定本機資料庫連線與 `OPENAI_API_KEY`，再執行 `start_windows.bat`。AI API 使用連接埠 8000。依下方步驟重建門牌座標快照，才能載入批次點位與分級標記。
 4. 在 worksafe-app 專案根目錄執行以下指令，再開啟 `http://127.0.0.1:8765/`。
 
 ```powershell
@@ -23,7 +23,7 @@ npm run serve:integrated
 
 - 角色首頁按 **start** 可進入搜尋，選擇公司可看到地圖。
 - 搜尋「得勝者文教股份有限公司」時，瀏覽器內的地圖顯示三筆裁罰及候選地址。
-- AI 公司頁可自訂提問，回覆直接出現在送出按鈕下方。有效的 Groq 金鑰可生成回答；模型無法使用時仍會顯示公告資料與備援建議。
+- AI 公司頁可自訂提問，回覆直接出現在送出按鈕下方。OpenAI API 專案有可用額度時可生成回答。模型無法使用時仍會顯示公告資料與備援建議。
 
 
 ## 首頁批次裁罰地圖
