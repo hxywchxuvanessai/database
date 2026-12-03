@@ -51,7 +51,7 @@ def build_ai_payload(company_name, records, statistics, advice_prompt=None):
     }
 
     if advice_prompt and advice_prompt.strip():
-        payload["求職建議提問"] = advice_prompt.strip()
+        payload["使用者提問"] = advice_prompt.strip()
 
     return json.dumps(
         payload,

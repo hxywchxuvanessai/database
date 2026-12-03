@@ -1,3 +1,4 @@
+from agent import run_agent
 from ai_data_service import MAX_AI_RECORDS, build_ai_payload
 from penalty_law import article_notes
 
@@ -9,8 +10,15 @@ from openai import AuthenticationError, RateLimitError
 from openai_client import MissingOpenAIKeyError, analyze_company
 from database import company_risk, search_company_violations
 from statistics_service import calculate_statistics
+from collections import deque
+from fastapi.responses import StreamingResponse
+import hashlib
 import json
+import os
+import queue
 import re
+import threading
+import time
 import traceback
 
 
@@ -19,7 +27,26 @@ app = FastAPI(
     description="企業勞動違規紀錄 AI 分析服務",
     version="1.3.0"
 )
-app.add_middleware(CORSMiddleware, allow_origins=['*'], allow_methods=['*'], allow_headers=['*'])
+# 網頁版經整合伺服器同源呼叫，不需要開放所有來源。其他來源以環境變數 ALLOWED_ORIGINS 指定（逗號分隔）。
+ALLOWED_ORIGINS = [o.strip() for o in os.getenv(
+    "ALLOWED_ORIGINS", "http://127.0.0.1:8765,http://localhost:8765,http://localhost:8081"
+).split(",") if o.strip()]
+app.add_middleware(CORSMiddleware, allow_origins=ALLOWED_ORIGINS, allow_methods=['GET', 'POST'], allow_headers=['Content-Type'])
+
+# Agent 每次執行都會花費 OpenAI 額度，限制每分鐘次數。
+AGENT_LIMIT_PER_MINUTE = int(os.getenv("AGENT_LIMIT_PER_MINUTE", "10"))
+_agent_calls = deque()
+_agent_lock = threading.Lock()
+
+
+def check_agent_limit():
+    with _agent_lock:
+        now = time.monotonic()
+        while _agent_calls and now - _agent_calls[0] > 60:
+            _agent_calls.popleft()
+        if len(_agent_calls) >= AGENT_LIMIT_PER_MINUTE:
+            raise HTTPException(status_code=429, detail="Agent 使用次數過多，請一分鐘後再試。")
+        _agent_calls.append(now)
 
 
 class CompanyRequest(BaseModel):
@@ -30,6 +57,7 @@ class CompanySearchRequest(BaseModel):
     company_name: str
     advice_prompt: str | None = Field(default=None, max_length=500)
     generate_ai: bool = True
+    case_id: str | None = Field(default=None, pattern=r'^[0-9a-f]{64}$')
 
 
 # 統一 AI 分析回傳格式
@@ -76,9 +104,18 @@ def default_analysis(message):
     }
 
 
+def case_id(row):
+    data = json.dumps(row, ensure_ascii=False, default=str, sort_keys=True)
+    return hashlib.sha256(data.encode("utf-8")).hexdigest()
+
+
 def penalty_case(row):
     law = row.get("違法法規法條") or row.get("違反法令條款")
     return {
+        "id": case_id(row),
+        "employer": row.get("事業單位名稱或負責人"),
+        "authority": row.get("主管機關"),
+        "fine": row.get("罰鍰金額"),
         "date": row.get("處分日期"),
         "number": row.get("處分字號"),
         "law": law,
@@ -163,6 +200,46 @@ def analyze(request: CompanyRequest):
         )
 
 
+class AgentRequest(BaseModel):
+    goal: str = Field(min_length=1, max_length=500)
+    company_name: str | None = Field(default=None, max_length=66)
+
+
+@app.post("/api/agent")
+@app.post("/agent")
+def agent(request: AgentRequest):
+    goal = request.goal.strip()
+    if not goal:
+        raise HTTPException(status_code=400, detail="請輸入要 Agent 完成的目標")
+    check_agent_limit()
+    return run_agent(goal, (request.company_name or "").strip() or None)
+
+
+@app.post("/api/agent/stream")
+@app.post("/agent/stream")
+def agent_stream(request: AgentRequest):
+    """以 NDJSON 逐行回傳 Agent 進度，最後一行是完整結果。"""
+    goal = request.goal.strip()
+    if not goal:
+        raise HTTPException(status_code=400, detail="請輸入要 Agent 完成的目標")
+    check_agent_limit()
+    events = queue.Queue()
+
+    def work():
+        try:
+            result = run_agent(goal, (request.company_name or "").strip() or None, emit=events.put)
+            events.put({"type": "result", "result": result})
+        except Exception:
+            traceback.print_exc()
+            events.put({"type": "error", "message": "Agent 執行失敗，請稍後再試。"})
+        finally:
+            events.put(None)
+
+    threading.Thread(target=work, daemon=True).start()
+    lines = (json.dumps(event, ensure_ascii=False, default=str) + "\n" for event in iter(events.get, None))
+    return StreamingResponse(lines, media_type="application/x-ndjson")
+
+
 @app.post("/api/analyze-company")
 @app.post("/analyze-company")
 def analyze_by_name(request: CompanySearchRequest):
@@ -179,9 +256,16 @@ def analyze_by_name(request: CompanySearchRequest):
     try:
         records = search_company_violations(company_name)
 
-        statistics = calculate_statistics(records)
-        risk = company_risk(company_name)
+        if request.case_id:
+            records = [row for row in records if case_id(row) == request.case_id][:1]
+            if not records:
+                raise HTTPException(status_code=404, detail="找不到選取的公告，請重新查詢。")
 
+        statistics = calculate_statistics(records)
+        risk = None if request.case_id else company_risk(company_name)
+
+    except HTTPException:
+        raise
     except Exception:
         traceback.print_exc()
 
@@ -196,7 +280,7 @@ def analyze_by_name(request: CompanySearchRequest):
         "company_name": company_name,
         "record_count": len(records),
         "risk": risk,
-        "penalty_cases": [penalty_case(row) for row in records[:5]],
+        "penalty_cases": [penalty_case(row) for row in records],
         "answer": None,
         "statistics": statistics,
         "records": records,
@@ -205,7 +289,7 @@ def analyze_by_name(request: CompanySearchRequest):
     }
 
     # 3. 查無相關紀錄
-    if not records and (not request.generate_ai or not (request.advice_prompt or '').strip()):
+    if not records:
 
         response["status"] = "no_records"
 
