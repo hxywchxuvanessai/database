@@ -56,6 +56,29 @@ Response 欄位：
 - answer：提問的直接回答與引用的候選裁罰紀錄，有 AI 回覆時提供
 - warning：警告訊息
 
+## AI Agent API
+
+POST /agent（App 經整合伺服器呼叫 /api/agent）
+
+使用者只要給一個目標，Agent 會自己規劃步驟、呼叫工具，最後產出查核報告。程式在 `agent.py`。
+
+    {
+        "goal": "我下週要去全家便利商店股份有限公司面試，幫我做一份勞動狀況查核",
+        "company_name": null
+    }
+
+Agent 可用的工具：
+
+- search_penalties：查詢裁罰紀錄
+- get_risk_score：計算避雷指數
+- get_statistics：統計違規分布
+- explain_law：把法條轉成白話說明
+- compare_companies：比較最多三家公司
+
+Response 欄位：mode（llm＝LLM 自主規劃，rule＝未設定金鑰時的規則模式）、steps（每一步呼叫的工具、參數與結果摘要）、answer（含結論、避雷指數、面試確認事項、ESG 社會面觀察的報告）、sources（報告中引用的裁罰公告）、warning。
+
+LLM 模式最多呼叫 6 次工具。沒有設定 OPENAI_API_KEY 時，會用固定流程（查紀錄 → 算指數 → 解讀法條；有多家公司時改為比較），展示時也能使用。
+
 ## API 狀態
 
 - success：查詢及 AI 分析成功
