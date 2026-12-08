@@ -40,6 +40,15 @@ let overviewRegions = {};
 const overviewAddresses = new Map();
 const overviewCompanies = new Map();
 const companyPointZoom = 17;
+// Risk levels currently shown on the overview map and in the nearby list (see nearby.js).
+const riskFilter = new Set(["high", "medium", "low", "unknown"]);
+// Company-level markers currently drawn, keyed by "lat,lon", so the nearby list can open them.
+const companyMarkers = new Map();
+
+function filterLocationEmployers(location) {
+  const employers = location[2].filter(employer => riskFilter.has(riskLevel(employer[3]).color));
+  return employers.length ? [location[0], location[1], employers] : null;
+}
 const regionButton = document.getElementById("show-regions");
 let regionMode = false;
 // Approximate label anchors; regional markers represent counts, not addresses.
@@ -145,6 +154,7 @@ function overviewPopup(locations) {
 function renderOverview() {
   if (!map.hasLayer(overviewLayer)) return;
   overviewLayer.clearLayers();
+  companyMarkers.clear();
   if (regionMode) {
     for (const [county, [total, mapped]] of Object.entries(overviewRegions)) {
       if (!countyAnchors[county]) continue;
@@ -160,7 +170,9 @@ function renderOverview() {
   const bounds = map.getBounds().pad(0.15);
   const zoom = map.getZoom();
   const groups = new Map();
-  for (const location of overviewLocations) {
+  for (const rawLocation of overviewLocations) {
+    const location = filterLocationEmployers(rawLocation);
+    if (!location) continue;
     const [lat, lon] = location;
     if (zoom >= companyPointZoom && !bounds.contains([lat, lon])) continue;
     const point = map.project([lat, lon], zoom);
@@ -181,8 +193,7 @@ function renderOverview() {
       }).addTo(overviewLayer);
       marker.on("click", () => {
         const fitZoom = map.getBoundsZoom(groupBounds, false, L.point(70, 70));
-        setPermanentFocusPin(lat, lon, q || addr || '定位位置', addr || '', q ? '公司：' + q : '');
-      map.setView(center, Math.min(companyPointZoom, Math.max(zoom + 1, fitZoom)));
+        map.setView(center, Math.min(companyPointZoom, Math.max(zoom + 1, fitZoom)));
       });
     } else {
       const scores = locations[0][2].map(employer => employer[3]).filter(Number.isFinite);
@@ -192,6 +203,7 @@ function renderOverview() {
         title: `${locations[0][2].map(employer => employer[0]).join("、")} · ${level.label}`,
       }).addTo(overviewLayer);
       marker.bindPopup(() => overviewPopup(locations), { maxWidth: 340, autoPan: false });
+      companyMarkers.set(`${locations[0][0]},${locations[0][1]}`, marker);
     }
   }
 }
@@ -215,8 +227,9 @@ async function loadOverview() {
       }
     }
     const n = value => value.toLocaleString("zh-TW");
-    coverage.textContent = `已標示 ${n(data.mappedEmployers)}／${n(data.employers)} 個裁罰雇主名稱；${n(data.matchedAddresses)} 個名稱有唯一候選地址。座標來源：${data.sources.join("、")}。`;
-    coverage.title = "點位是候選營業登記地址，實際違規地點以原始裁罰資料為準。";
+    const sourceText = data.sources.length > 3 ? `${data.sources.length} 個縣市政府的門牌座標開放資料` : data.sources.join("、");
+    coverage.textContent = `已在地圖標示 ${n(data.mappedEmployers)} 家裁罰公司（有唯一候選地址的共 ${n(data.matchedAddresses)} 家）。座標來源：${sourceText}。`;
+    coverage.title = "點位是候選營業登記地址，實際違規地點以原始裁罰資料為準。座標來源：" + data.sources.join("、");
 renderOverview();
 focusCompanyByQuery(mapParams.get("q") || "", mapParams.get("addr") || "");
 } catch {

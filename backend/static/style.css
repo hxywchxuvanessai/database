@@ -56,7 +56,8 @@ button:disabled { cursor: not-allowed; opacity: .56; }
 .map-top { padding: 20px 22px 0; display: flex; align-items: start; justify-content: space-between; gap: 15px; }
 .quiet-btn { border: 1px solid #c9d1e0; color: #38476d; background: white; font-size: 12px; padding: 8px 12px; }
 .quiet-btn:hover:not(:disabled) { background: #f4f6fe; }
-#map { flex: 1; min-height: 500px; margin: 0 15px 12px; border-radius: 10px; z-index: 0; }
+.map-body { flex: 1; display: flex; gap: 10px; min-height: 500px; margin: 0 15px 12px; }
+#map { flex: 1; min-width: 0; min-height: 500px; border-radius: 10px; z-index: 0; }
 .map-foot { padding: 0 21px 17px; color: #5d6b7e; line-height: 1.6; font-size: 12px; }
 .map-foot span { display: block; margin-top: 4px; }
 .popup-line { margin: 5px 0; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
@@ -92,4 +93,45 @@ button:disabled { cursor: not-allowed; opacity: .56; }
   .embedded-map.with-results #map { height: 48vh; min-height: 225px; }
   .embedded-map .search-panel { border-right: 0; }
   .embedded-map .results { max-height: none; }
+}
+
+/* ---- 看附近：定位、篩選、清單 ---- */
+.map-top { flex-wrap: wrap; align-items: center; }
+.locate-me { background: #2563eb; font-size: 13px; padding: 8px 13px; }
+.locate-me:hover:not(:disabled) { background: #1d4ed8; }
+.risk-filter { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12px; color: #4d5b73; }
+.risk-filter-label { margin-right: 2px; }
+.chip { font-size: 12px; padding: 6px 10px; border-radius: 999px; border: 2px solid transparent; }
+.chip[aria-pressed="false"] { background: #fff !important; color: #64748b; border-color: #cbd5e1; text-decoration: line-through; }
+.chip-high { background: #a52e3b; } .chip-high:hover:not(:disabled) { background: #8a2430; }
+.chip-medium { background: #9b560b; } .chip-medium:hover:not(:disabled) { background: #7f4609; }
+.chip-low { background: #23704f; } .chip-low:hover:not(:disabled) { background: #1b5a3f; }
+.chip-unknown { background: #626c7d; } .chip-unknown:hover:not(:disabled) { background: #4b5463; }
+.nearby { width: 320px; flex: none; display: flex; flex-direction: column; border: 1px solid #e3e8f1; border-radius: 10px; background: #fcfdff; min-height: 0; overflow: hidden; }
+.nearby.collapsed { display: none; }
+.nearby-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px 4px; font-size: 14px; }
+.nearby-sort-label { font-size: 12px; color: #61718c; display: flex; align-items: center; gap: 4px; }
+.nearby-sort-label select { font-size: 12px; padding: 4px; border: 1px solid #ced6e4; border-radius: 6px; }
+.nearby-summary { margin: 0; padding: 2px 12px 8px; font-size: 12px; color: #4d5b73; line-height: 1.5; border-bottom: 1px solid #eef1f6; }
+.nearby-items { list-style: none; margin: 0; padding: 6px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.nearby-item { border: 1px solid #e1e5f0; border-radius: 9px; padding: 8px 10px; background: #fff; }
+.nearby-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 0; background: none; color: #1e293b; text-align: left; white-space: normal; font-size: 14px; }
+.nearby-head:hover:not(:disabled) { background: none; text-decoration: underline; }
+.nearby-badge { flex: none; min-width: 34px; text-align: center; padding: 3px 5px; border-radius: 6px; color: #fff; font-size: 13px; font-weight: 800; }
+.nearby-name { font-weight: 700; line-height: 1.4; }
+.nearby-meta { margin: 5px 0 2px; font-size: 12px; color: #4d5b73; }
+.nearby-addr { margin: 0 0 4px; font-size: 12px; color: #7b879c; overflow-wrap: anywhere; }
+.nearby-link { font-size: 12px; color: #3c3784; font-weight: 700; }
+.nearby-more { width: 100%; }
+@media (max-width: 900px) {
+  .map-body { flex-direction: column; }
+  .nearby { width: auto; max-height: 45vh; }
+}
+.embedded-map .map-body { flex: none; margin: 0; gap: 0; min-height: 0; height: calc(100vh - 150px); }
+.embedded-map .map-body #map { flex: 1; height: 100%; min-height: 0; margin: 0; }
+.embedded-map .map-body .nearby { height: 100%; border-radius: 0; border-width: 0 0 0 1px; }
+@media (max-width: 900px) {
+  .embedded-map .map-body { flex-direction: column; height: auto; }
+  .embedded-map .map-body #map { flex: none; height: 55vh; min-height: 260px; }
+  .embedded-map .map-body .nearby { height: auto; max-height: none; border-width: 1px 0 0; }
 }

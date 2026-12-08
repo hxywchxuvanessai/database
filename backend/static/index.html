@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/static/style.css" />
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script defer src="/static/app.js"></script>
+  <script defer src="/static/nearby.js"></script>
 </head>
 <body>
   <header class="masthead">
@@ -36,8 +37,17 @@
       <div class="map-top">
         <div>
           <h2>登記地址地圖</h2>
-          <p class="helper">搜尋後點選「在地圖定位」。顯示的是候選營業登記地址，並非已核實違規地點。</p>
+          <p class="helper">不用輸入公司名稱：拖曳、放大地圖或按「📍 我附近」，就能看到附近的裁罰公司。顯示的是候選營業登記地址，並非已核實違規地點。</p>
         </div>
+        <button type="button" id="locate-me" class="locate-me">📍 我附近</button>
+        <span id="risk-filter" class="risk-filter" role="group" aria-label="依避雷指數篩選（可複選）">
+          <span class="risk-filter-label">顯示</span>
+          <button type="button" class="chip chip-high" data-level="high" aria-pressed="true">高風險</button>
+          <button type="button" class="chip chip-medium" data-level="medium" aria-pressed="true">中風險</button>
+          <button type="button" class="chip chip-low" data-level="low" aria-pressed="true">低風險</button>
+          <button type="button" class="chip chip-unknown" data-level="unknown" aria-pressed="true">待計分</button>
+        </span>
+        <button type="button" id="toggle-list" class="quiet-btn" aria-expanded="true" aria-controls="nearby-list">收起清單</button>
         <button type="button" id="show-regions" class="quiet-btn" aria-pressed="false" disabled>全台縣市統計</button>
         <button type="button" id="reset-map" class="quiet-btn">回到全台</button>
       </div>
@@ -49,7 +59,23 @@
         <span class="risk-unknown">待計分</span>
         <span>縮小看區域公司數，放大看公司分級</span>
       </div>
-      <div id="map" role="application" aria-label="台灣地圖"></div>
+      <div class="map-body">
+        <div id="map" role="application" aria-label="台灣地圖"></div>
+        <aside id="nearby-list" class="nearby" aria-label="畫面內的裁罰公司">
+          <div class="nearby-top">
+            <strong>這一帶的裁罰公司</strong>
+            <label class="nearby-sort-label">排序
+              <select id="nearby-sort">
+                <option value="distance">距離最近</option>
+                <option value="score">避雷指數最高</option>
+                <option value="count">裁罰最多</option>
+              </select>
+            </label>
+          </div>
+          <p id="nearby-summary" class="nearby-summary" role="status" aria-live="polite"></p>
+          <ol id="nearby-items" class="nearby-items"></ol>
+        </aside>
+      </div>
       <p id="map-coverage" class="map-coverage" role="status" hidden></p>
       <div class="map-foot">
         <strong>重要聲明：</strong>名稱配對與地理編碼結果僅供初步查詢，可能存在同名、分店或地址偏差；請核對原始處分與登記資料。

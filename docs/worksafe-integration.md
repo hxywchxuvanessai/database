@@ -28,6 +28,8 @@ npm run serve:integrated
 
 ## 首頁批次裁罰地圖
 
+> **全台版本：** 改用 [tools/doorplates](../tools/doorplates/README.md) 可一次下載 19 個縣市的門牌座標並產生快照（不需 pyproj），目前約 77% 的裁罰公司可定位。查詢頁地圖支援「📍 我附近」、畫面內公司清單（依距離、避雷指數或裁罰數排序）與風險等級篩選，不必輸入公司名稱。
+
 經 PostgreSQL 比對後，使用官方門牌點位生成靜態地圖資料。來源為 [臺北市門牌位置數值資料](https://data.gov.tw/dataset/155472)，提供機關為臺北市政府民政局，採政府資料開放授權條款第 1 版。先下載 CSV，再於 database 儲存庫根目錄執行。
 
 ```powershell
