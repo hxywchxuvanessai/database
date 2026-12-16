@@ -7,6 +7,18 @@ from fastapi import HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from openai import AuthenticationError, RateLimitError
+
+
+def log_error():
+    """除了印在視窗，也把錯誤寫進 ai-service/ai_error.log，方便事後查看。"""
+    traceback.print_exc()
+    try:
+        from datetime import datetime
+        from pathlib import Path
+        with open(Path(__file__).with_name("ai_error.log"), "a", encoding="utf-8") as f:
+            f.write(f"===== {datetime.now():%Y-%m-%d %H:%M:%S}\n{traceback.format_exc()}\n")
+    except OSError:
+        pass
 from openai_client import MissingOpenAIKeyError, analyze_company
 from database import company_risk, search_company_violations
 from statistics_service import calculate_statistics
@@ -192,7 +204,7 @@ def analyze(request: CompanyRequest):
         )
 
     except Exception:
-        traceback.print_exc()
+        log_error()
 
         raise HTTPException(
             status_code=500,
@@ -230,7 +242,7 @@ def agent_stream(request: AgentRequest):
             result = run_agent(goal, (request.company_name or "").strip() or None, emit=events.put)
             events.put({"type": "result", "result": result})
         except Exception:
-            traceback.print_exc()
+            log_error()
             events.put({"type": "error", "message": "Agent 執行失敗，請稍後再試。"})
         finally:
             events.put(None)
@@ -267,7 +279,7 @@ def analyze_by_name(request: CompanySearchRequest):
     except HTTPException:
         raise
     except Exception:
-        traceback.print_exc()
+        log_error()
 
         raise HTTPException(
             status_code=500,
@@ -363,7 +375,7 @@ def analyze_by_name(request: CompanySearchRequest):
         )
 
     except Exception:
-        traceback.print_exc()
+        log_error()
 
         response["status"] = "partial_success"
 
