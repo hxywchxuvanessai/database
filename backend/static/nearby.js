@@ -407,6 +407,74 @@
     }
   }
 
+  // ---- 外層頁面要求「移到某家公司」（公司彈出視窗的「點我看位置」）----
+  function openMarkerByName(name) {
+    const clean = name.replace(/\s+/g, "");
+    for (const marker of companyMarkers.values()) {
+      const title = (marker.options.title || "").replace(/\s+/g, "");
+      if (title.includes(clean)) { marker.openPopup(); return marker; }
+    }
+    return null;
+  }
+
+  // 定位到的公司加上閃爍光圈，直到資料框關掉或換下一家公司
+  const pulseLayer = L.layerGroup().addTo(map);
+  function showPulse(latlng) {
+    pulseLayer.clearLayers();
+    L.marker(latlng, {
+      icon: L.divIcon({
+        className: "focus-pulse",
+        html: '<span class="focus-ring"></span><span class="focus-ring focus-ring-2"></span><span class="focus-core"></span>',
+        iconSize: [80, 80],
+      }),
+      interactive: false,
+      keyboard: false,
+      zIndexOffset: -1000,
+    }).addTo(pulseLayer);
+  }
+  // 地圖上方的提示訊息（定位中、找不到地址）
+  const toast = document.createElement("div");
+  toast.className = "map-toast";
+  toast.setAttribute("role", "status");
+  toast.setAttribute("aria-live", "polite");
+  toast.hidden = true;
+  document.querySelector(".map-body")?.append(toast);
+  let toastTimer = null;
+  function showToast(text, ms) {
+    clearTimeout(toastTimer);
+    toast.textContent = text;
+    toast.hidden = false;
+    if (ms) toastTimer = setTimeout(() => { toast.hidden = true; }, ms);
+  }
+
+  async function focusCompany(name) {
+    nearbyMode = false; // 清單改列公司附近，不再固定在「我附近」
+    showToast(`正在定位「${name}」…`);
+    await overviewReady;
+    map.closePopup();
+    let found = false;
+    try { found = await focusCompanyByQuery(name, ""); } catch { found = false; }
+    if (!found) {
+      showToast(`找不到「${name}」可以定位的登記地址，無法在地圖上標出位置。`, 7000);
+      return;
+    }
+    showToast(`已定位到「${name}」`, 2500);
+    // 地圖移動、重畫點位後再打開這家公司的資料框
+    setTimeout(() => {
+      forceUpdate();
+      const marker = openMarkerByName(name);
+      showPulse(marker ? marker.getLatLng() : map.getCenter());
+      if (marker) marker.once("popupclose", () => setTimeout(() => pulseLayer.clearLayers(), 4000));
+    }, 400);
+  }
+  window.addEventListener("message", event => {
+    if (event.origin !== window.location.origin) return;
+    const data = event.data;
+    if (data && data.type === "worksafe:focus-company" && typeof data.name === "string" && data.name.trim()) {
+      void focusCompany(data.name.trim().slice(0, 66));
+    }
+  });
+
   // ---- 風險篩選 ----
   for (const btn of filterBox.querySelectorAll("button[data-level]")) {
     btn.addEventListener("click", () => {
