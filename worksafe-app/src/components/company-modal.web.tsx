@@ -32,7 +32,8 @@ export default function CompanyModal({ name, onClose }: { name: string; onClose:
         aria-label={`${name} 的完整裁罰紀錄與 AI 分析`}
         onClick={event => event.stopPropagation()}
         style={{
-          position: 'relative', width: 'min(78vw, 1200px)', height: '80vh', minWidth: 'min(94vw, 360px)',
+          position: 'relative', // 電腦約佔畫面 8 成；手機改成幾乎全螢幕，避免太窄
+          width: 'min(1200px, max(78vw, min(94vw, 640px)))', height: 'max(80vh, min(92dvh, 760px))',
           background: C.paper, borderRadius: 28, border: `4px solid ${C.ink}`, overflow: 'hidden', boxSizing: 'border-box',
         }}
       >

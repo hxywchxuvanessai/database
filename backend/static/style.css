@@ -307,3 +307,42 @@ input::placeholder { color: var(--line); }
 
 /* 不提供「全台縣市統計」按鈕（app.js 仍會讀取這顆按鈕，所以只隱藏不刪除） */
 #show-regions { display: none !important; }
+
+/* ---- 手機（窄螢幕）：地圖填滿畫面，附近清單變成底部面板 ---- */
+@media (max-width: 900px) {
+  html:has(body.embedded-map:not(.with-results)), body.embedded-map:not(.with-results) { height: 100%; overflow: hidden; }
+  .embedded-map:not(.with-results) .layout { display: flex; height: 100vh; height: 100dvh; }
+  .embedded-map:not(.with-results) .map-panel { flex: 1; height: 100vh; height: 100dvh; min-height: 0; }
+  .embedded-map:not(.with-results) .map-top { gap: 6px; padding: 8px 10px; }
+  .embedded-map:not(.with-results) .map-top .quiet-btn, .embedded-map:not(.with-results) .chip { padding: 5px 9px; font-size: 12px; }
+  .embedded-map:not(.with-results) .locate-me { font-size: 14px; padding: 8px 14px 8px 12px; }
+  .embedded-map:not(.with-results) .map-body { flex: 1; display: flex; flex-direction: column; height: auto; min-height: 0; }
+  .embedded-map:not(.with-results) .map-body #map { flex: 1; height: auto; min-height: 0; }
+  .embedded-map:not(.with-results) .map-body .nearby { order: 1; width: auto; min-width: 0; max-width: none; height: auto; max-height: 40vh;
+    border: 0; border-top: 3px solid var(--ink); }
+  /* 手機上方已有「定位我附近」按鈕，右下角的圓形按鈕會擋到清單，所以隱藏 */
+  .embedded-map:not(.with-results) .locate-fab { display: none; }
+}
+
+/* ---- 定位到的公司：調查員站在點上跳 ---- */
+.focus-runner { pointer-events: none; }
+.focus-runner .runner-shadow { position: absolute; left: 50%; bottom: 0; width: 30px; height: 8px; margin-left: -15px;
+  border-radius: 50%; background: rgba(73, 74, 115, 0.35); animation: runner-shadow 0.7s ease-in-out infinite; }
+.focus-runner .runner-body { position: absolute; left: 0; right: 0; bottom: 4px; height: 60px;
+  animation: runner-jump 0.7s ease-in-out infinite; transform-origin: 50% 100%; }
+.focus-runner .runner-frame { position: absolute; left: 50%; bottom: 0; height: 60px; width: auto; transform: translateX(-50%);
+  image-rendering: pixelated; filter: drop-shadow(0 0 1px #F5F4EF) drop-shadow(0 0 1px #F5F4EF); }
+.focus-runner .runner-frame-2 { animation: runner-frame 0.7s steps(1) infinite; }
+.focus-runner .runner-frame-1 { animation: runner-frame 0.7s steps(1) infinite reverse; }
+@keyframes runner-jump {
+  0%, 100% { transform: translateY(0) scale(1.08, 0.92); }
+  15% { transform: translateY(0) scale(1, 1); }
+  50% { transform: translateY(-26px) scale(0.96, 1.05); }
+  85% { transform: translateY(0) scale(1, 1); }
+}
+@keyframes runner-shadow { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.55); opacity: 0.45; } }
+@keyframes runner-frame { 0% { opacity: 0; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .focus-runner .runner-body, .focus-runner .runner-shadow, .focus-runner .runner-frame { animation: none; }
+  .focus-runner .runner-frame-2 { display: none; }
+}

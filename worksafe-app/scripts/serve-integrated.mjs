@@ -65,7 +65,8 @@ const server = createServer(async (req, res) => {
       url.pathname = '/static/index.html';
       return proxy(req, res, mapService, url);
     }
-    if (['/static/index.html', '/static/app.js', '/static/nearby.js', '/static/style.css', '/static/company-locations.json', '/api/penalties'].includes(url.pathname)) {
+    if (['/static/index.html', '/static/app.js', '/static/nearby.js', '/static/style.css', '/static/company-locations.json', '/api/penalties'].includes(url.pathname)
+      || /^\/static\/img\/(girl|boy)_[12]\.png$/.test(url.pathname)) {
       return proxy(req, res, mapService, url);
     }
 
