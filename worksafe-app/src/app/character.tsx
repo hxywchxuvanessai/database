@@ -23,7 +23,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { C, F } from '../../constants/theme';
 
-type Gender = 'female' | 'male';
+import { getInvestigator, setInvestigator, type Gender } from '../components/investigator';
 
 // 1. 具備實體下沉手感與震動回饋的像素按鈕元件
 function PixelButton({
@@ -72,7 +72,7 @@ export default function StartScreen() {
   const isTablet = width >= 768;
   const isDesktop = Platform.OS === 'web' && width >= 1024;
 
-  const [selectedGender, setSelectedGender] = useState<Gender>('female');
+  const [selectedGender, setSelectedGender] = useState<Gender>(getInvestigator);
   const [animFrame, setAnimFrame] = useState<0 | 1>(0);
   const [infoVisible, setInfoVisible] = useState(false);
 
@@ -120,6 +120,7 @@ export default function StartScreen() {
   const handleSelectCharacter = (gender: Gender) => {
     if (selectedGender !== gender) {
       setSelectedGender(gender);
+      setInvestigator(gender); // 記住選擇，查詢頁上方會顯示這位調查員
       if (Platform.OS !== 'web') {
         Haptics.selectionAsync();
       }

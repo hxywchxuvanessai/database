@@ -4,6 +4,7 @@ import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, StyleSheet
 import { SafeAreaView } from 'react-native-safe-area-context';
 import CompanyMap from '@/components/company-map';
 import CompanyModal from '@/components/company-modal';
+import InvestigatorRunner from '@/components/investigator-runner';
 import { C, F, R, riskBadge, riskFill, riskKey } from '../../constants/theme';
 const base = Platform.OS === 'web' ? '' : (process.env.EXPO_PUBLIC_WORKSAFE_URL ?? '').replace(/\/$/, '');
 const aiEndpoint = base + '/api/analyze-company';
@@ -383,6 +384,7 @@ export default function SearchScreen({ initialCompany = '', embedded = false }: 
         <View style={styles.topBar}>
           <Link href='/' style={styles.topBrand}>Work Safe <Text style={styles.brandSub}>雇主雷達</Text></Link>
           {searchControls}
+          {wide && <InvestigatorRunner width={240} />}
           <Link href='/character' style={styles.characterLink}>選擇調查員</Link>
         </View>
         <View style={styles.fullMap}>{canLoadMap ? <CompanyMap url={mapUrl} height='100%' /> : mapMissing}</View>
