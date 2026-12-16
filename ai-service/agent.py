@@ -273,7 +273,7 @@ def cited_sources(text, session):
 
 def run_llm_agent(goal, company_name, session):
     api_key = os.getenv("OPENAI_API_KEY", "").strip()
-    model = os.getenv("OPENAI_MODEL", "").strip() or "gpt-5-mini"
+    model = os.getenv("OPENAI_MODEL", "").strip() or "gpt-6-luna"
     user_message = f"使用者目標：{goal}"
     if company_name:
         user_message += f"\n使用者指定的公司：{company_name}"
@@ -286,7 +286,11 @@ def run_llm_agent(goal, company_name, session):
             out_of_budget = len(session.steps) >= MAX_STEPS
             response = client.chat.completions.create(
                 model=model,
-                reasoning_effort="low" if model.startswith("gpt-5") else Omit(),
+                reasoning_effort=(
+                    "none"
+                    if model.startswith("gpt-6-luna")
+                    else ("low" if model.startswith("gpt-5") else Omit())
+                ),
                 messages=messages,
                 tools=TOOLS,
                 tool_choice="none" if out_of_budget else "auto",
