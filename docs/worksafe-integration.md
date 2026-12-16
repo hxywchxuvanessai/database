@@ -2,14 +2,14 @@
 
 本機預覽使用 http://127.0.0.1:8765/。在角色首頁按 **start** 進入搜尋，選擇公司後可查看地圖、裁罰及候選營業登記地址。提交自訂問題後，AI 回答會出現在送出按鈕下方。
 
-前端專案：[Jimzzzo0/worksafe-app](https://github.com/Jimzzzo0/worksafe-app)。
+前端專案在本儲存庫的 [`worksafe-app/`](../worksafe-app) 資料夾（原本的 Jimzzzo0/worksafe-app 已不再使用）。
 
 ## 啟動順序
 
 1. 在 PostgreSQL 建立 `data` 資料庫，執行 `sql/sql/01_create_tables.sql`，匯入 `worksafe_csv檔` 中對應的八份資料，並用 `sql/02_verify_counts.sql` 核對。最後執行 `sql/04_map_penalties_view.sql`。CSV 匯入時以檔案欄位順序指定匯入欄位，讓 `id` 及營登的 `created_at` 使用資料庫預設值。
 2. 用 CMake 與 vcpkg 建置 `backend`（依賴見 `backend/vcpkg.json`），啟動 `employer_radar_api`，確認 `http://127.0.0.1:8080/health` 可連線。用 `PGPASSWORD` 設定本機 PostgreSQL 密碼；資料庫名稱預設為 `data`，可用 `PGDATABASE` 調整。
 3. 依 [AI 服務安裝教學](../ai-service/README.md) 設定本機資料庫連線與 `OPENAI_API_KEY`，再執行 `start_windows.bat`。AI API 使用連接埠 8000。依下方步驟重建門牌座標快照，才能載入批次點位與分級標記。
-4. 在 worksafe-app 專案根目錄執行以下指令，再開啟 `http://127.0.0.1:8765/`。
+4. 在本儲存庫的 `worksafe-app` 資料夾執行以下指令，再開啟 `http://127.0.0.1:8765/`。
 
 ```powershell
 npm ci

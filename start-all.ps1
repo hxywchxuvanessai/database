@@ -2,7 +2,9 @@
 param([int]$WebPort = 8765, [switch]$Rebuild)
 $ErrorActionPreference = 'Stop'
 $db = $PSScriptRoot
-$app = Join-Path (Split-Path $db) 'worksafe-app'
+# 前端 App 放在本儲存庫的 worksafe-app 資料夾；舊的做法是放在儲存庫旁邊，兩種都支援
+$app = Join-Path $db 'worksafe-app'
+if (-not (Test-Path (Join-Path $app 'package.json'))) { $app = Join-Path (Split-Path $db) 'worksafe-app' }
 $python = Join-Path $db 'ai-service\.venv\Scripts\python.exe'
 $map = Join-Path $db 'backend\build\Release\employer_radar_api.exe'
 $envFile = Join-Path $db 'ai-service\.env'
