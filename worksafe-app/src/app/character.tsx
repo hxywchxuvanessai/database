@@ -155,10 +155,6 @@ export default function StartScreen() {
             label="AI Agent 查核"
             onPress={() => router.push('/agent')}
           />
-          <PixelButton
-            label="試查一家公司"
-            onPress={() => router.push({ pathname: '/company', params: { name: '全家便利商店股份有限公司' } })}
-          />
         </View>
       </>
   );

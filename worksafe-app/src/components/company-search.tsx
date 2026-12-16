@@ -135,6 +135,8 @@ export default function SearchScreen({ initialCompany = '', embedded = false }: 
   const { width: windowWidth } = useWindowDimensions();
   // 電腦版：瀏覽器寬度 1024px 以上改用寬版、雙欄排版（彈出視窗裡的公司頁維持單欄）
   const wide = Platform.OS === 'web' && windowWidth >= 1024 && !embedded;
+  // 網頁版「查公司裁罰」頁：地圖一直留在背景，查到的公司用彈出視窗顯示
+  const mapFirst = Platform.OS === 'web' && !initialCompany && !embedded;
   // 地圖（iframe）裡點「完整裁罰紀錄與 AI 分析」時，用彈出視窗顯示公司頁
   const [modalCompany, setModalCompany] = useState('');
   const closeModal = useCallback(() => setModalCompany(''), []);
@@ -145,6 +147,14 @@ export default function SearchScreen({ initialCompany = '', embedded = false }: 
       const data = event.data as { type?: string; name?: unknown } | null;
       if (data?.type === 'worksafe:open-company' && typeof data.name === 'string' && data.name.trim()) {
         setModalCompany(data.name.trim().slice(0, 66));
+      }
+      // 彈出視窗的「點我看位置」：關掉視窗，請地圖移到這家公司
+      if (data?.type === 'worksafe:locate-company' && typeof data.name === 'string' && data.name.trim()) {
+        setModalCompany('');
+        // 定位後收起搜尋結果框，避免擋住地圖
+        activeRequest.current?.abort(); setKeyword(''); setCandidates([]); setError(''); setLoading(false);
+        const frame = document.getElementById('worksafe-map-frame') as HTMLIFrameElement | null;
+        frame?.contentWindow?.postMessage({ type: 'worksafe:focus-company', name: data.name.trim().slice(0, 66) }, window.location.origin);
       }
     };
     window.addEventListener('message', onMessage);
@@ -183,7 +193,12 @@ export default function SearchScreen({ initialCompany = '', embedded = false }: 
       const res = await fetch(aiEndpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ company_name: name, generate_ai: false }), signal: controller.signal });
       if (!res.ok) throw new Error('無法載入公司資料，請稍後再試。');
       const d: Analysis = await res.json();
-      if (!controller.signal.aborted) { setCandidates(extractCandidates(d, name)); setError(''); }
+      if (!controller.signal.aborted) {
+        const found = extractCandidates(d, name);
+        setCandidates(found); setError('');
+        // 網頁版查詢頁：只找到一家就直接打開彈出視窗
+        if (mapFirst && found.length === 1) setModalCompany(found[0]);
+      }
     } catch (err) { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '無法載入公司資料，請稍後再試。'); }
     finally { if (!controller.signal.aborted) setLoading(false); }
   };
@@ -354,6 +369,22 @@ export default function SearchScreen({ initialCompany = '', embedded = false }: 
       <Pressable accessibilityRole='button' disabled={!input.trim() || !canLoadMap} onPress={() => void submit()} style={[styles.button, (!input.trim() || !canLoadMap) && styles.disabled]}><Text style={styles.buttonText}>查詢公司</Text></Pressable>
     </View>
   );
+  // 彈出視窗裡的「點我看位置」：通知外層關掉視窗、把地圖移到這家公司
+  const canLocate = embedded && Platform.OS === 'web' && typeof window !== 'undefined' && window.parent !== window;
+  const locateCard = canLocate ? (
+    <Pressable
+      accessibilityRole='button'
+      onPress={() => window.parent.postMessage({ type: 'worksafe:locate-company', name: company }, window.location.origin)}
+      style={({ hovered }: any) => [styles.locateCard, hovered && styles.locateCardHover]}
+    >
+      <View style={styles.locatePin}><View style={styles.locatePinDot} /></View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={styles.locateEyebrow}>MAP</Text>
+        <Text style={styles.locateTitle}>點我看位置</Text>
+        <Text style={styles.locateSub}>關閉這個視窗，在地圖上標出這家公司的登記地址</Text>
+      </View>
+    </Pressable>
+  ) : null;
   // 彈出視窗裡的公司頁：不顯示標題列、返回連結和地圖；視窗夠寬時分成左右兩欄
   const embeddedTwoCol = Platform.OS === 'web' && windowWidth >= 760;
   if (embedded) {
@@ -364,11 +395,12 @@ export default function SearchScreen({ initialCompany = '', embedded = false }: 
             // 左欄：避雷指數、面試前可以確認、裁罰公告；右欄：用 AI 看懂裁罰（捲動時固定）
             <View style={styles.wideRow}>
               <View style={styles.embedMain}>{resultsBlock}{addressCard}</View>
-              <View style={styles.embedSide}>{questionPanel}</View>
+              <View style={styles.embedSide}>{questionPanel}{locateCard}</View>
             </View>
           ) : (
             <>
               {resultsBlock}
+              {locateCard}
               {questionPanel}
               {addressCard}
             </>
@@ -378,7 +410,7 @@ export default function SearchScreen({ initialCompany = '', embedded = false }: 
     );
   }
   // 「查公司裁罰」頁：上方一列搜尋，下方地圖填滿整個畫面
-  if (!initialCompany && !company && !keyword) {
+  if (mapFirst || (!initialCompany && !company && !keyword)) {
     return (
       <SafeAreaView style={styles.safe}>
         <View style={styles.topBar}>
@@ -387,7 +419,34 @@ export default function SearchScreen({ initialCompany = '', embedded = false }: 
           {wide && <InvestigatorRunner width={240} />}
           <Link href='/character' style={styles.characterLink}>選擇調查員</Link>
         </View>
-        <View style={styles.fullMap}>{canLoadMap ? <CompanyMap url={mapUrl} height='100%' /> : mapMissing}</View>
+        <View style={styles.fullMap}>
+          {canLoadMap ? <CompanyMap url={mapUrl} height='100%' /> : mapMissing}
+          {mapFirst && !!keyword && (
+            // 搜尋結果浮在地圖上方，點選公司後用彈出視窗打開
+            <View style={styles.resultsLayer} pointerEvents='box-none'>
+              <View style={styles.resultsCard}>
+                <View style={styles.resultsHead}>
+                  <Text style={styles.label}>「{keyword}」搜尋結果</Text>
+                  <Pressable accessibilityRole='button' accessibilityLabel='關閉搜尋結果' onPress={() => { activeRequest.current?.abort(); setKeyword(''); setCandidates([]); setError(''); setLoading(false); }}>
+                    <Text style={styles.characterLink}>關閉</Text>
+                  </Pressable>
+                </View>
+                {loading ? <ActivityIndicator color={C.ink} accessibilityLabel='正在搜尋公司名單' />
+                  : error ? <Text accessibilityRole='alert' style={styles.body}>{error}</Text>
+                  : candidates.length > 0 ? (
+                    <ScrollView style={styles.resultsList} contentContainerStyle={{ gap: 8 }}>
+                      {!candidates.some((c) => c.includes(keyword)) && <Text style={styles.meta}>裁罰公告使用公司登記名稱，可能與店名不同。</Text>}
+                      {candidates.map(item => (
+                        <Pressable key={item} accessibilityRole='button' onPress={() => setModalCompany(item)} style={styles.candidateItem}>
+                          <Text style={styles.candidateText}>{item}</Text>
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                  ) : <Text style={styles.body}>查無紀錄。公告使用公司登記名稱而非店名，可查看發票或收據上的公司名稱再試一次。</Text>}
+              </View>
+            </View>
+          )}
+        </View>
         {modal}
       </SafeAreaView>
     );
@@ -438,11 +497,23 @@ const styles = StyleSheet.create({
   containerEmbedded: { maxWidth: 900, paddingTop: 56 },
   containerEmbeddedWide: { maxWidth: 1400, paddingHorizontal: 28 },
   embedMain: { flex: 3, minWidth: 0, gap: 14 },
-  embedSide: { flex: 2, minWidth: 0, position: 'sticky' as any, top: 16 },
+  embedSide: { flex: 2, minWidth: 0, gap: 16, position: 'sticky' as any, top: 16 },
+  locateCard: { flexDirection: 'row', alignItems: 'center', gap: 16, padding: 18, borderRadius: 24, borderWidth: 3, borderColor: C.ink, backgroundColor: C.ink, boxShadow: `6px 6px 0 ${C.dot}` } as any,
+  locateCardHover: { backgroundColor: C.inkDark },
+  // 用方塊畫一個定位圖釘（不用 emoji）
+  locatePin: { width: 44, height: 44, borderRadius: 22, borderBottomRightRadius: 4, transform: [{ rotate: '45deg' }], backgroundColor: C.paper, alignItems: 'center', justifyContent: 'center' },
+  locatePinDot: { width: 14, height: 14, borderRadius: 7, backgroundColor: C.ink },
+  locateEyebrow: { fontSize: 12, fontWeight: '700', letterSpacing: 1, color: C.dot, fontFamily: F.mono },
+  locateTitle: { fontSize: 22, fontWeight: '900', color: C.paper, fontFamily: F.round },
+  locateSub: { fontSize: 13, color: C.paper, lineHeight: 20, fontFamily: F.body },
   topBar: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 18, paddingVertical: 10, borderBottomWidth: 3, borderBottomColor: C.ink, backgroundColor: C.paper },
   topBrand: { fontSize: 24, color: C.ink, fontFamily: F.display },
   searchRowGrow: { flex: 1, maxWidth: 680 },
-  fullMap: { flex: 1, minHeight: 0 },
+  fullMap: { flex: 1, minHeight: 0, position: 'relative' },
+  resultsLayer: { position: 'absolute', top: 72, left: 0, right: 0, alignItems: 'center', paddingHorizontal: 16 },
+  resultsCard: { width: '100%', maxWidth: 560, padding: 16, gap: 10, borderRadius: 20, borderWidth: 3, borderColor: C.ink, backgroundColor: C.paper, boxShadow: `6px 6px 0 ${C.dot}` } as any,
+  resultsHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  resultsList: { maxHeight: 360 },
   containerWide: { maxWidth: 1440, paddingHorizontal: 32, paddingVertical: 24, gap: 18 },
   wideRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 24 },
   wideMain: { flex: 5, minWidth: 0, maxWidth: 760 },
