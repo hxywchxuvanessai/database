@@ -7,7 +7,7 @@
 - Python
 - FastAPI
 - PostgreSQL
-- OpenAI API（預設模型為 GPT-5 mini）
+- OpenAI API（預設模型為 GPT-6 Luna）
 - Uvicorn
 
 ## Windows 安裝方式
@@ -18,7 +18,7 @@
 4. 設定資料庫連線，並在後端 `.env` 填入 `OPENAI_API_KEY`。金鑰可在 [OpenAI API 平台](https://platform.openai.com/api-keys) 建立，API 專案需有可用額度。
 5. 執行 start_windows.bat。
 
-已有 `.env` 的組員可以保留資料庫設定，加入 `OPENAI_API_KEY` 和 `OPENAI_MODEL` 後重啟服務。金鑰留空時仍可查詢裁罰資料。自訂模型需支援 Chat Completions 的 Structured Outputs。
+已有 `.env` 的組員可以保留資料庫設定，加入 `OPENAI_API_KEY` 和 `OPENAI_MODEL` 後重啟服務。金鑰留空時仍可查詢裁罰資料。自訂模型需支援 Chat Completions 的 Structured Outputs；Agent 模式另需支援 Chat Completions function calling。GPT-6 Luna 在此端點呼叫工具時必須使用 `reasoning_effort="none"`，程式已自動設定。
 
 ## macOS 安裝方式
 

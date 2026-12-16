@@ -27,11 +27,15 @@ def analyze_company(company_data: str) -> dict:
     if not api_key:
         raise MissingOpenAIKeyError("OPENAI_API_KEY is required")
 
-    model = os.getenv("OPENAI_MODEL", "").strip() or "gpt-5-mini"
+    model = os.getenv("OPENAI_MODEL", "").strip() or "gpt-6-luna"
     with OpenAI(api_key=api_key, timeout=45.0, max_retries=0) as client:
         response = client.chat.completions.create(
             model=model,
-            reasoning_effort="minimal" if model == "gpt-5-mini" else Omit(),
+            reasoning_effort=(
+                "none"
+                if model.startswith("gpt-6-luna")
+                else ("minimal" if model == "gpt-5-mini" else Omit())
+            ),
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": company_data},
