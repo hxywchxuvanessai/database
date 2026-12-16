@@ -135,3 +135,151 @@ button:disabled { cursor: not-allowed; opacity: .56; }
   .embedded-map .map-body #map { flex: none; height: 55vh; min-height: 260px; }
   .embedded-map .map-body .nearby { height: auto; max-height: none; border-width: 1px 0 0; }
 }
+
+/* ---- 附近清單卡片：公司名稱、地址、違規分數、次數、最新一筆裁罰 ---- */
+.nearby-item { padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.nearby-name { font-size: 15px; }
+.nearby-addr { margin: 0; font-size: 12.5px; color: #4d5b73; line-height: 1.5; }
+.nearby-stats { display: flex; flex-wrap: wrap; gap: 5px; }
+.nearby-stat { font-size: 12px; padding: 2px 7px; border-radius: 6px; background: #eef1f7; color: #38476d; font-weight: 700; }
+.nearby-score { color: #fff; }
+.nearby-dist { background: none; color: #61718c; font-weight: 400; padding-left: 0; }
+.nearby-latest { font-size: 12.5px; color: #4d5b73; background: #f6f7fb; border-radius: 7px; padding: 7px 9px; line-height: 1.5; }
+.nearby-latest-title { font-weight: 700; color: #24314f; margin-bottom: 3px; }
+.nearby-latest-row { display: grid; grid-template-columns: 62px 1fr; gap: 6px; }
+.nearby-latest-row .k { color: #7b879c; }
+.nearby-latest-row .v { overflow-wrap: anywhere; }
+.nearby-retry, .nearby-mode { font-size: 12px; padding: 3px 9px; margin-top: 4px; }
+.nearby-link { display: block; text-align: center; padding: 7px; border-radius: 7px; background: #3c3784; color: #fff !important; text-decoration: none; font-size: 13px; }
+.nearby-link:hover { background: #2f2a6b; }
+
+/* ---- 嵌在 App 的查詢頁：地圖填滿整個畫面，清單在左邊 1/3 ---- */
+html:has(body.embedded-map:not(.with-results)), body.embedded-map:not(.with-results) { height: 100%; overflow: hidden; }
+.embedded-map:not(.with-results) .layout { height: 100vh; display: flex; }
+.embedded-map:not(.with-results) .map-panel { flex: 1; height: 100vh; min-height: 0; }
+.embedded-map:not(.with-results) .map-top { padding: 8px 12px 0; justify-content: flex-start; }
+.embedded-map:not(.with-results) .risk-legend { padding: 6px 12px; font-size: 12px; }
+.embedded-map:not(.with-results) .map-body { flex: 1; height: auto; min-height: 0; }
+.embedded-map:not(.with-results) .map-body .nearby { order: -1; width: 33.333%; min-width: 300px; max-width: 520px; border-width: 0 1px 0 0; }
+.embedded-map:not(.with-results) .map-foot, .embedded-map:not(.with-results) .map-coverage { display: none; }
+@media (max-width: 900px) {
+  html:has(body.embedded-map:not(.with-results)), body.embedded-map:not(.with-results) { height: auto; overflow: auto; }
+  .embedded-map:not(.with-results) .layout, .embedded-map:not(.with-results) .map-panel { height: auto; }
+  .embedded-map:not(.with-results) .map-body .nearby { order: 0; width: auto; max-width: none; border-width: 1px 0 0; }
+}
+.nearby-stat.risk-high { background: #a52e3b; color: #fff; }
+.nearby-stat.risk-medium { background: #9b560b; color: #fff; }
+.nearby-stat.risk-low { background: #23704f; color: #fff; }
+.nearby-stat.risk-unknown { background: #626c7d; color: #fff; }
+/* App 裡的地圖頁不顯示避雷指數圖例列（顏色意義已在清單卡片與篩選按鈕上） */
+.embedded-map .risk-legend { display: none; }
+
+/* =====================================================================
+   海報風格：只用海報的四個色號
+   #F5F4EF 米白底｜#494A73 靛藍主色｜#C9C9D8 淺網點｜#A9AAC0 虛線
+   避雷指數分級：低＝外框、中＝網點、高＝實心（與海報相同，不另加紅橙綠）
+   ===================================================================== */
+:root { --paper: #F5F4EF; --ink: #494A73; --ink-dark: #33344F; --dot: #C9C9D8; --line: #A9AAC0;
+  font-family: 'Noto Sans TC', "Microsoft JhengHei", sans-serif; color: var(--ink); background: var(--paper); }
+body, .panel, .map-top, .nearby, .nearby-top, .map-foot { background: var(--paper); color: var(--ink); }
+.masthead { background: var(--ink); color: var(--paper); }
+.masthead p, .eyebrow { color: var(--paper); }
+h1 span { color: var(--dot); }
+h1, h2, .nearby-top strong { font-family: 'Chiron GoRound TC', 'Noto Sans TC', sans-serif; font-weight: 900; color: var(--ink); }
+.masthead h1 { color: var(--paper); }
+.helper, .status, .nearby-summary, .nearby-meta, .nearby-addr, .nearby-sort-label, .risk-filter, .map-foot, .locate-msg, .row-info .k { color: var(--ink); }
+.panel { border: 3px solid var(--ink); box-shadow: none; }
+.embedded-map .panel { border: 0; }
+
+button { background: var(--ink); color: var(--paper); border-radius: 999px; font-family: inherit; font-weight: 900; }
+button:hover:not(:disabled) { background: var(--ink-dark); }
+.quiet-btn { background: var(--paper); color: var(--ink); border: 2px solid var(--ink); font-weight: 700; }
+.quiet-btn:hover:not(:disabled) { background: var(--dot); }
+.locate-me { background: var(--ink); }
+.locate-me:hover:not(:disabled) { background: var(--ink-dark); }
+input, select, .nearby-sort-label select { background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-radius: 999px; outline-color: var(--ink); font-family: inherit; }
+input::placeholder { color: var(--line); }
+
+/* 分級：外框／網點／實心 */
+.risk-high { background: var(--ink); color: var(--paper); border: 2px solid var(--ink); }
+.risk-medium { background: var(--dot); color: var(--ink); border: 2px solid var(--ink); }
+.risk-low { background: var(--paper); color: var(--ink); border: 2px solid var(--ink); }
+.risk-unknown { background: var(--paper); color: var(--ink); border: 2px dashed var(--line); }
+.risk-legend span[class] { color: inherit; }
+.risk-legend .risk-high { color: var(--paper); }
+
+.chip { border-width: 2px; border-style: solid; font-weight: 900; }
+.chip-high { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.chip-high:hover:not(:disabled) { background: var(--ink-dark); }
+.chip-medium, .chip-medium:hover:not(:disabled) { background: var(--dot); color: var(--ink); border-color: var(--ink); }
+.chip-low, .chip-low:hover:not(:disabled) { background: var(--paper); color: var(--ink); border-color: var(--ink); }
+.chip-unknown, .chip-unknown:hover:not(:disabled) { background: var(--paper); color: var(--ink); border-color: var(--line); border-style: dashed; }
+.chip[aria-pressed="false"] { background: var(--paper) !important; color: var(--line); border: 2px solid var(--line); }
+
+/* 地圖標記 */
+.overview-pin { background: var(--ink); color: var(--paper); border: 2px solid var(--paper); box-shadow: 0 0 0 2px var(--ink); font-family: 'Space Mono', monospace; font-weight: 700; }
+.overview-count { background: var(--ink); }
+.overview-pin.risk-high { background: var(--ink); border: 2px solid var(--paper); box-shadow: 0 0 0 2px var(--ink); }
+.overview-pin.risk-medium { background: var(--dot); border: 3px solid var(--ink); box-shadow: none; }
+.overview-pin.risk-low { background: var(--paper); border: 3px solid var(--ink); box-shadow: none; }
+.overview-pin.risk-unknown { background: var(--paper); border: 3px dashed var(--ink); box-shadow: none; }
+.leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--paper); color: var(--ink); }
+.leaflet-popup-content-wrapper { border: 3px solid var(--ink); border-radius: 18px; box-shadow: none; }
+.leaflet-container a, .overview-popup a { color: var(--ink); font-weight: 700; }
+.company-map-details { background: var(--paper); border: 2px dashed var(--line); border-radius: 10px; }
+.leaflet-bar a { background: var(--paper); color: var(--ink); border-color: var(--ink); }
+
+/* 結果卡片（單獨開啟地圖頁時） */
+.result-card { background: var(--paper); border: 2px solid var(--ink); border-radius: 18px; }
+.match-info, .match-info.ok { background: var(--paper); color: var(--ink); border: 2px dashed var(--line); }
+.map-coverage { background: var(--dot); color: var(--ink); }
+
+/* 附近清單 */
+.embedded-map:not(.with-results) .map-body .nearby { border: 0; border-right: 3px solid var(--ink); }
+.embedded-map:not(.with-results) .map-top { border-bottom: 3px solid var(--ink); padding-bottom: 8px; }
+.nearby-summary { border-bottom: 2px solid var(--ink); }
+.nearby-item { background: var(--paper); border: 2px solid var(--ink); border-radius: 18px; }
+.nearby-head, .nearby-head:hover:not(:disabled) { background: none; color: var(--ink); border-radius: 0; }
+.nearby-name { font-weight: 900; }
+.nearby-stat { background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-radius: 999px; font-family: 'Space Mono', 'Noto Sans TC', monospace; }
+.nearby-stat.risk-high { background: var(--ink); color: var(--paper); }
+.nearby-stat.risk-medium { background: var(--dot); color: var(--ink); }
+.nearby-stat.risk-low { background: var(--paper); color: var(--ink); }
+.nearby-stat.risk-unknown { background: var(--paper); color: var(--ink); border-style: dashed; border-color: var(--line); }
+.nearby-dist { border: 0; }
+.nearby-latest { background: var(--paper); color: var(--ink); border: 2px dashed var(--line); border-radius: 12px; }
+.nearby-latest-title { color: var(--ink); font-weight: 900; }
+.nearby-latest-row .k { color: var(--ink); font-weight: 700; }
+.nearby-link { background: var(--ink); color: var(--paper) !important; border-radius: 999px; font-weight: 900; }
+.nearby-link:hover { background: var(--ink-dark); }
+
+/* ---- 避雷指數改用 PANTONE 18-1438 Marsala 紅的深淺：高＝深、中＝中、低＝淺 ---- */
+:root { --risk-deep: #955251; --risk-mid: #CFA3A2; --risk-light: #EEDDDC; --risk-text: #5A2F2E; }
+.risk-high { background: var(--risk-deep); color: var(--paper); border: 2px solid var(--risk-deep); }
+.risk-medium { background: var(--risk-mid); color: var(--risk-text); border: 2px solid var(--risk-deep); }
+.risk-low { background: var(--risk-light); color: var(--risk-text); border: 2px solid var(--risk-deep); }
+.chip-high { background: var(--risk-deep); color: var(--paper); border-color: var(--risk-deep); }
+.chip-high:hover:not(:disabled) { background: var(--risk-text); }
+.chip-medium, .chip-medium:hover:not(:disabled) { background: var(--risk-mid); color: var(--risk-text); border-color: var(--risk-deep); }
+.chip-low, .chip-low:hover:not(:disabled) { background: var(--risk-light); color: var(--risk-text); border-color: var(--risk-deep); }
+.overview-pin.risk-high { background: var(--risk-deep); border: 2px solid var(--paper); box-shadow: 0 0 0 2px var(--risk-deep); }
+.overview-pin.risk-medium { background: var(--risk-mid); border: 3px solid var(--risk-deep); box-shadow: none; }
+.overview-pin.risk-low { background: var(--risk-light); border: 3px solid var(--risk-deep); box-shadow: none; }
+.nearby-stat.risk-high { background: var(--risk-deep); color: var(--paper); border-color: var(--risk-deep); }
+.nearby-stat.risk-medium { background: var(--risk-mid); color: var(--risk-text); border-color: var(--risk-deep); }
+.nearby-stat.risk-low { background: var(--risk-light); color: var(--risk-text); border-color: var(--risk-deep); }
+
+/* ---- 「我附近」定位按鈕：放大、加定位圖示與海報式硬陰影 ---- */
+.locate-me { display: inline-flex; align-items: center; gap: 8px; font-size: 16px; padding: 11px 22px 11px 16px;
+  background: var(--ink); color: var(--paper); border: 2px solid var(--ink); box-shadow: 4px 4px 0 var(--dot); }
+.locate-me:hover:not(:disabled) { background: var(--ink-dark); transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--dot); }
+.locate-me:active:not(:disabled) { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--dot); }
+.locate-me svg { width: 20px; height: 20px; flex: none; }
+.embedded-map:not(.with-results) .map-top { align-items: center; padding-top: 10px; }
+/* 地圖右下角也放一顆大的定位按鈕 */
+.locate-fab { position: absolute; right: 16px; bottom: 28px; z-index: 500; width: 56px; height: 56px; padding: 0; border-radius: 999px;
+  display: flex; align-items: center; justify-content: center; background: var(--ink); color: var(--paper);
+  border: 3px solid var(--paper); box-shadow: 0 0 0 3px var(--ink), 4px 4px 0 3px var(--dot); }
+.locate-fab:hover:not(:disabled) { background: var(--ink-dark); }
+.locate-fab svg { width: 28px; height: 28px; }
+.map-body { position: relative; }
