@@ -412,15 +412,43 @@
     const clean = name.replace(/\s+/g, "");
     for (const marker of companyMarkers.values()) {
       const title = (marker.options.title || "").replace(/\s+/g, "");
-      if (title.includes(clean)) { marker.openPopup(); return marker; }
+      if (title.includes(clean)) {
+        // 資料框往上移，讓出位置給在點上跳的調查員；關掉後恢復原本位置
+        const popup = marker.getPopup();
+        if (popup) {
+          const original = popup.options.offset;
+          popup.options.offset = L.point(0, -64);
+          marker.once("popupclose", () => { popup.options.offset = original; });
+        }
+        marker.openPopup();
+        return marker;
+      }
     }
     return null;
   }
 
   // 定位到的公司加上閃爍光圈，直到資料框關掉或換下一家公司
   const pulseLayer = L.layerGroup().addTo(map);
+  // 調查員站在定位點上跳：放在比公司點位高、比資料框低的圖層
+  map.createPane("investigatorPane").style.zIndex = 650;
+  let investigator = "female";
+  try { const saved = localStorage.getItem("worksafe.investigator"); if (saved === "male") investigator = "male"; } catch {}
   function showPulse(latlng) {
     pulseLayer.clearLayers();
+    const who = investigator === "male" ? "boy" : "girl";
+    L.marker(latlng, {
+      icon: L.divIcon({
+        className: "focus-runner",
+        html: `<span class="runner-shadow"></span><span class="runner-body">`
+          + `<img class="runner-frame runner-frame-1" src="/static/img/${who}_1.png" alt="">`
+          + `<img class="runner-frame runner-frame-2" src="/static/img/${who}_2.png" alt=""></span>`,
+        iconSize: [48, 72],
+        iconAnchor: [24, 68],
+      }),
+      pane: "investigatorPane",
+      interactive: false,
+      keyboard: false,
+    }).addTo(pulseLayer);
     L.marker(latlng, {
       icon: L.divIcon({
         className: "focus-pulse",
@@ -447,7 +475,8 @@
     if (ms) toastTimer = setTimeout(() => { toast.hidden = true; }, ms);
   }
 
-  async function focusCompany(name) {
+  async function focusCompany(name, who) {
+    if (who === "male" || who === "female") investigator = who;
     nearbyMode = false; // 清單改列公司附近，不再固定在「我附近」
     showToast(`正在定位「${name}」…`);
     await overviewReady;
@@ -471,7 +500,7 @@
     if (event.origin !== window.location.origin) return;
     const data = event.data;
     if (data && data.type === "worksafe:focus-company" && typeof data.name === "string" && data.name.trim()) {
-      void focusCompany(data.name.trim().slice(0, 66));
+      void focusCompany(data.name.trim().slice(0, 66), data.investigator);
     }
   });
 

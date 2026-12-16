@@ -1,10 +1,12 @@
-import { Link } from 'expo-router';
+import { Link, router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import CompanyMap from '@/components/company-map';
 import CompanyModal from '@/components/company-modal';
 import InvestigatorRunner from '@/components/investigator-runner';
+import { getInvestigator } from '@/components/investigator';
+import { setPendingFocus, takePendingFocus } from '@/components/map-focus';
 import { C, F, R, riskBadge, riskFill, riskKey } from '../../constants/theme';
 const base = Platform.OS === 'web' ? '' : (process.env.EXPO_PUBLIC_WORKSAFE_URL ?? '').replace(/\/$/, '');
 const aiEndpoint = base + '/api/analyze-company';
@@ -136,7 +138,22 @@ export default function SearchScreen({ initialCompany = '', embedded = false }: 
   // 電腦版：瀏覽器寬度 1024px 以上改用寬版、雙欄排版（彈出視窗裡的公司頁維持單欄）
   const wide = Platform.OS === 'web' && windowWidth >= 1024 && !embedded;
   // 網頁版「查公司裁罰」頁：地圖一直留在背景，查到的公司用彈出視窗顯示
-  const mapFirst = Platform.OS === 'web' && !initialCompany && !embedded;
+  // 手機 App 也一樣：查詢頁地圖填滿畫面，查到的公司另開公司頁
+  const mapFirst = !initialCompany && !embedded;
+  // 手機 App 的公司頁：底部不放地圖，改放「點我看位置」
+  const nativeCompanyPage = Platform.OS !== 'web' && !!initialCompany;
+  // 打開某家公司：網頁版用彈出視窗，手機 App 換到公司頁
+  const openCompanyDetail = (name: string) => {
+    if (Platform.OS === 'web') setModalCompany(name);
+    else router.push({ pathname: '/company', params: { name } });
+  };
+  // 手機 App：從公司頁按「點我看位置」回來時，請地圖定位這家公司
+  const [mapFocus, setMapFocus] = useState<{ name: string; nonce: number } | null>(null);
+  useFocusEffect(useCallback(() => {
+    if (Platform.OS === 'web' || !mapFirst) return;
+    const name = takePendingFocus();
+    if (name) setMapFocus({ name, nonce: Date.now() });
+  }, [mapFirst]));
   // 地圖（iframe）裡點「完整裁罰紀錄與 AI 分析」時，用彈出視窗顯示公司頁
   const [modalCompany, setModalCompany] = useState('');
   const closeModal = useCallback(() => setModalCompany(''), []);
@@ -154,7 +171,7 @@ export default function SearchScreen({ initialCompany = '', embedded = false }: 
         // 定位後收起搜尋結果框，避免擋住地圖
         activeRequest.current?.abort(); setKeyword(''); setCandidates([]); setError(''); setLoading(false);
         const frame = document.getElementById('worksafe-map-frame') as HTMLIFrameElement | null;
-        frame?.contentWindow?.postMessage({ type: 'worksafe:focus-company', name: data.name.trim().slice(0, 66) }, window.location.origin);
+        frame?.contentWindow?.postMessage({ type: 'worksafe:focus-company', name: data.name.trim().slice(0, 66), investigator: getInvestigator() }, window.location.origin);
       }
     };
     window.addEventListener('message', onMessage);
@@ -197,7 +214,7 @@ export default function SearchScreen({ initialCompany = '', embedded = false }: 
         const found = extractCandidates(d, name);
         setCandidates(found); setError('');
         // 網頁版查詢頁：只找到一家就直接打開彈出視窗
-        if (mapFirst && found.length === 1) setModalCompany(found[0]);
+        if (mapFirst && found.length === 1) openCompanyDetail(found[0]);
       }
     } catch (err) { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '無法載入公司資料，請稍後再試。'); }
     finally { if (!controller.signal.aborted) setLoading(false); }
@@ -348,7 +365,7 @@ export default function SearchScreen({ initialCompany = '', embedded = false }: 
           <View style={styles.addrCard}>
             <Text style={styles.label}>候選登記地址（實際違規地點待核對）</Text>
             {activeAddress ? (
-              embedded ? <Text style={styles.body}>{activeAddress}</Text> : (
+              embedded || nativeCompanyPage ? <Text style={styles.body}>{activeAddress}</Text> : (
               <View style={styles.addrRow}>
                 <Pressable accessibilityRole='button' onPress={() => jumpToAddress(activeAddress)} style={styles.addrPress}>
                   <Text style={styles.addrText}>{activeAddress}</Text>
@@ -370,18 +387,28 @@ export default function SearchScreen({ initialCompany = '', embedded = false }: 
     </View>
   );
   // 彈出視窗裡的「點我看位置」：通知外層關掉視窗、把地圖移到這家公司
-  const canLocate = embedded && Platform.OS === 'web' && typeof window !== 'undefined' && window.parent !== window;
+  const canLocate = nativeCompanyPage || (embedded && Platform.OS === 'web' && typeof window !== 'undefined' && window.parent !== window);
+  const locateCompany = () => {
+    if (Platform.OS === 'web') {
+      window.parent.postMessage({ type: 'worksafe:locate-company', name: company }, window.location.origin);
+      return;
+    }
+    // 手機 App：回到地圖頁並定位這家公司
+    setPendingFocus(company);
+    if (router.canGoBack()) router.back();
+    else router.replace('/search');
+  };
   const locateCard = canLocate ? (
     <Pressable
       accessibilityRole='button'
-      onPress={() => window.parent.postMessage({ type: 'worksafe:locate-company', name: company }, window.location.origin)}
+      onPress={locateCompany}
       style={({ hovered }: any) => [styles.locateCard, hovered && styles.locateCardHover]}
     >
       <View style={styles.locatePin}><View style={styles.locatePinDot} /></View>
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={styles.locateEyebrow}>MAP</Text>
         <Text style={styles.locateTitle}>點我看位置</Text>
-        <Text style={styles.locateSub}>關閉這個視窗，在地圖上標出這家公司的登記地址</Text>
+        <Text style={styles.locateSub}>{Platform.OS === 'web' ? '關閉這個視窗，在地圖上標出這家公司的登記地址' : '回到地圖，標出這家公司的登記地址'}</Text>
       </View>
     </Pressable>
   ) : null;
@@ -413,14 +440,16 @@ export default function SearchScreen({ initialCompany = '', embedded = false }: 
   if (mapFirst || (!initialCompany && !company && !keyword)) {
     return (
       <SafeAreaView style={styles.safe}>
-        <View style={styles.topBar}>
+        <View style={[styles.topBar, !wide && styles.topBarNarrow]}>
           <Link href='/' style={styles.topBrand}>Work Safe <Text style={styles.brandSub}>雇主雷達</Text></Link>
-          {searchControls}
+          {wide && searchControls}
           {wide && <InvestigatorRunner width={240} />}
           <Link href='/character' style={styles.characterLink}>選擇調查員</Link>
+          {/* 手機等窄螢幕：搜尋列換到第二行，佔滿整列 */}
+          {!wide && <View style={styles.searchRowFull}>{searchControls}</View>}
         </View>
         <View style={styles.fullMap}>
-          {canLoadMap ? <CompanyMap url={mapUrl} height='100%' /> : mapMissing}
+          {canLoadMap ? <CompanyMap url={mapUrl} height='100%' fill focus={mapFocus} /> : mapMissing}
           {mapFirst && !!keyword && (
             // 搜尋結果浮在地圖上方，點選公司後用彈出視窗打開
             <View style={styles.resultsLayer} pointerEvents='box-none'>
@@ -437,7 +466,7 @@ export default function SearchScreen({ initialCompany = '', embedded = false }: 
                     <ScrollView style={styles.resultsList} contentContainerStyle={{ gap: 8 }}>
                       {!candidates.some((c) => c.includes(keyword)) && <Text style={styles.meta}>裁罰公告使用公司登記名稱，可能與店名不同。</Text>}
                       {candidates.map(item => (
-                        <Pressable key={item} accessibilityRole='button' onPress={() => setModalCompany(item)} style={styles.candidateItem}>
+                        <Pressable key={item} accessibilityRole='button' onPress={() => openCompanyDetail(item)} style={styles.candidateItem}>
                           <Text style={styles.candidateText}>{item}</Text>
                         </Pressable>
                       ))}
@@ -472,7 +501,7 @@ export default function SearchScreen({ initialCompany = '', embedded = false }: 
           <>
             {!!company && resultsBlock}
             {!keyword && !company && <Text style={styles.meta}>不用輸入名稱也可以：拖曳、放大地圖，或按地圖上的「定位我附近」，就能看到附近有裁罰紀錄的公司。</Text>}
-            {(!keyword || !!company) && mapView}
+            {nativeCompanyPage ? locateCard : (!keyword || !!company) && mapView}
             {!!company && addressCard}
           </>
         )}
@@ -509,6 +538,8 @@ const styles = StyleSheet.create({
   topBar: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 18, paddingVertical: 10, borderBottomWidth: 3, borderBottomColor: C.ink, backgroundColor: C.paper },
   topBrand: { fontSize: 24, color: C.ink, fontFamily: F.display },
   searchRowGrow: { flex: 1, maxWidth: 680 },
+  topBarNarrow: { flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10, paddingVertical: 10 },
+  searchRowFull: { flexBasis: '100%', flexDirection: 'row' },
   fullMap: { flex: 1, minHeight: 0, position: 'relative' },
   resultsLayer: { position: 'absolute', top: 72, left: 0, right: 0, alignItems: 'center', paddingHorizontal: 16 },
   resultsCard: { width: '100%', maxWidth: 560, padding: 16, gap: 10, borderRadius: 20, borderWidth: 3, borderColor: C.ink, backgroundColor: C.paper, boxShadow: `6px 6px 0 ${C.dot}` } as any,
