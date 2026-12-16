@@ -1,15 +1,19 @@
 "use strict";
-// 「看附近」功能：定位我附近、目前畫面內的公司清單、依風險等級篩選。
+// 「看附近」功能：開啟頁面時自動定位、列出附近 500 公尺的裁罰公司、依風險等級篩選。
 // 依賴 app.js 的全域變數：map, overviewLocations, overviewReady, riskFilter, companyMarkers,
-// companyPointZoom, regionMode, renderOverview, riskLevel, companyPage, filterLocationEmployers。
+// companyPointZoom, regionMode, renderOverview, riskLevel, companyPage, filterLocationEmployers, mapParams。
 
 (function () {
   const LIST_MIN_ZOOM = 12;
   const PAGE_SIZE = 60;
+  const NEARBY_RADIUS = 500; // 公尺
 
   const locateBtn = document.getElementById("locate-me");
+  const locateLabel = document.getElementById("locate-label") || locateBtn;
+  const locateFab = document.getElementById("locate-fab");
   const filterBox = document.getElementById("risk-filter");
   const listPanel = document.getElementById("nearby-list");
+  const listTitle = document.getElementById("nearby-title");
   const listSummary = document.getElementById("nearby-summary");
   const listItems = document.getElementById("nearby-items");
   const sortSelect = document.getElementById("nearby-sort");
@@ -18,8 +22,34 @@
 
   const userLayer = L.layerGroup().addTo(map);
   let userPos = null;
+  let nearbyMode = false; // true：列出「我附近 500 公尺」；false：列出畫面內的公司
   let shown = PAGE_SIZE;
   let pendingOpen = null;
+
+  // ---- 開啟公司詳細資料 ----
+  // 嵌在 App 裡時，通知外層頁面用彈出視窗顯示；單獨開啟地圖時直接換頁。
+  const inFrame = window.parent && window.parent !== window;
+  function openCompanyDetail(name, event) {
+    if (!inFrame) return;
+    try {
+      window.parent.postMessage({ type: "worksafe:open-company", name }, window.location.origin);
+      if (event) event.preventDefault();
+    } catch {
+      // 無法通知外層時，維持原本的連結換頁
+    }
+  }
+  if (inFrame) {
+    // 地圖彈出框裡的「完整裁罰紀錄與 AI 分析」等公司連結也改成彈出視窗
+    document.addEventListener("click", event => {
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (!link) return;
+      const url = new URL(link.getAttribute("href"), window.location.href);
+      if (url.origin !== window.location.origin) return;
+      if (url.pathname !== "/company" && url.pathname !== "/static/company.html") return;
+      const name = url.searchParams.get("name");
+      if (name) openCompanyDetail(name, event);
+    });
+  }
 
   function distanceMeters(lat1, lon1, lat2, lon2) {
     const r = 6371000, rad = Math.PI / 180;
@@ -32,11 +62,10 @@
     return m < 1000 ? `${Math.round(m / 10) * 10} 公尺` : `${(m / 1000).toFixed(1)} 公里`;
   }
 
-  function visibleEmployers() {
-    const bounds = map.getBounds();
+  function collectEmployers(test) {
     const items = [];
     for (const raw of overviewLocations) {
-      if (!bounds.contains([raw[0], raw[1]])) continue;
+      if (!test(raw[0], raw[1])) continue;
       const location = filterLocationEmployers(raw);
       if (!location) continue;
       for (const [name, address, count, score] of location[2]) {
@@ -46,8 +75,22 @@
     return items;
   }
 
+  function visibleEmployers() {
+    const bounds = map.getBounds();
+    return collectEmployers((lat, lon) => bounds.contains([lat, lon]));
+  }
+
+  function nearbyEmployers() {
+    // 先用經緯度粗篩，再算實際距離
+    const dLat = NEARBY_RADIUS / 111000;
+    const dLon = dLat / Math.cos(userPos.lat * Math.PI / 180);
+    return collectEmployers((lat, lon) =>
+      Math.abs(lat - userPos.lat) <= dLat && Math.abs(lon - userPos.lng) <= dLon &&
+      distanceMeters(userPos.lat, userPos.lng, lat, lon) <= NEARBY_RADIUS);
+  }
+
   function referencePoint() {
-    if (userPos && map.getBounds().contains(userPos)) return { lat: userPos.lat, lon: userPos.lng, mine: true };
+    if (userPos && (nearbyMode || map.getBounds().contains(userPos))) return { lat: userPos.lat, lon: userPos.lng, mine: true };
     const c = map.getCenter();
     return { lat: c.lat, lon: c.lng, mine: false };
   }
@@ -82,6 +125,98 @@
     }
   }
 
+  // ---- 最新一筆裁罰：卡片捲到畫面內才查詢，結果暫存 ----
+  const latestCache = new Map();
+  const latestQueue = [];
+  let latestRunning = 0;
+  const LATEST_CONCURRENCY = 3;
+
+  function fetchLatest(name) {
+    if (latestCache.has(name)) return latestCache.get(name);
+    const promise = new Promise((resolve, reject) => {
+      latestQueue.push({ name, resolve, reject });
+      pumpLatest();
+    });
+    latestCache.set(name, promise);
+    promise.catch(() => latestCache.delete(name)); // 失敗時下次可重試
+    return promise;
+  }
+
+  function pumpLatest() {
+    while (latestRunning < LATEST_CONCURRENCY && latestQueue.length) {
+      const job = latestQueue.shift();
+      latestRunning += 1;
+      fetch("/api/analyze-company", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ company_name: job.name, generate_ai: false }),
+      })
+        .then(async response => {
+          if (!response.ok) throw new Error("status " + response.status);
+          const data = await response.json();
+          job.resolve({ latest: (data.penalty_cases || [])[0] || null, risk: data.risk || null });
+        })
+        .catch(job.reject)
+        .finally(() => { latestRunning -= 1; pumpLatest(); });
+    }
+  }
+
+  function fineLabel(fine) {
+    if (fine === null || fine === undefined || fine === "") return "未提供";
+    const n = Number(String(fine).replace(/[,，\s元]/g, ""));
+    return Number.isFinite(n) ? `${n.toLocaleString("zh-TW")} 元` : String(fine);
+  }
+
+  function fillLatest(box, item) {
+    box.textContent = "正在載入最新一筆裁罰…";
+    fetchLatest(item.name).then(({ latest }) => {
+      box.replaceChildren();
+      const title = document.createElement("div");
+      title.className = "nearby-latest-title";
+      title.textContent = "最新一筆裁罰";
+      box.append(title);
+      if (!latest) {
+        box.append("查無可顯示的公告內容。");
+        return;
+      }
+      const rows = [
+        ["違規時間", latest.date || "未提供"],
+        ["違規法令", latest.law || "未提供"],
+        ["罰款金額", fineLabel(latest.fine)],
+      ];
+      for (const [k, v] of rows) {
+        const row = document.createElement("div");
+        row.className = "nearby-latest-row";
+        const key = document.createElement("span");
+        key.className = "k";
+        key.textContent = k;
+        const value = document.createElement("span");
+        value.className = "v";
+        value.textContent = v;
+        row.append(key, value);
+        box.append(row);
+      }
+    }).catch(() => {
+      box.replaceChildren("暫時無法載入最新一筆裁罰。");
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "quiet-btn nearby-retry";
+      retry.textContent = "重試";
+      retry.addEventListener("click", () => fillLatest(box, item));
+      box.append(" ", retry);
+    });
+  }
+
+  const latestObserver = "IntersectionObserver" in window
+    ? new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        latestObserver.unobserve(entry.target);
+        entry.target._load?.();
+      }
+    }, { root: listItems, rootMargin: "200px 0px" })
+    : null;
+
   function renderItem(item, ref) {
     const li = document.createElement("li");
     li.className = "nearby-item";
@@ -91,31 +226,56 @@
     head.type = "button";
     head.className = "nearby-head";
     head.title = "在地圖上顯示這家公司";
-    const badge = document.createElement("span");
-    badge.className = `nearby-badge risk-${level.color}`;
-    badge.textContent = Number.isFinite(item.score) ? String(Math.round(item.score)) : "—";
     const name = document.createElement("span");
     name.className = "nearby-name";
     name.textContent = item.name;
-    head.append(badge, name);
+    head.append(name);
     head.addEventListener("click", () => openCompany(item));
-
-    const meta = document.createElement("p");
-    meta.className = "nearby-meta";
-    meta.textContent = `${level.label === "尚未計算" ? "待計分" : level.label + "風險"} · 裁罰 ${item.count} 筆 · ${ref.mine ? "距離你" : "距畫面中心"} ${formatDistance(item.dist)}`;
 
     const addr = document.createElement("p");
     addr.className = "nearby-addr";
     addr.textContent = item.address;
 
+    const stats = document.createElement("div");
+    stats.className = "nearby-stats";
+    const score = document.createElement("span");
+    score.className = `nearby-stat nearby-score risk-${level.color}`;
+    score.textContent = Number.isFinite(item.score)
+      ? `違規分數 ${Math.round(item.score)}（${level.label}風險）`
+      : "違規分數 待計分";
+    const count = document.createElement("span");
+    count.className = "nearby-stat";
+    count.textContent = `違規 ${item.count} 次`;
+    const dist = document.createElement("span");
+    dist.className = "nearby-stat nearby-dist";
+    dist.textContent = `${ref.mine ? "距離你" : "距畫面中心"} ${formatDistance(item.dist)}`;
+    stats.append(score, count, dist);
+
+    const latest = document.createElement("div");
+    latest.className = "nearby-latest";
+    latest.textContent = "最新一筆裁罰載入中…";
+    latest._load = () => fillLatest(latest, item);
+    if (latestObserver) latestObserver.observe(latest);
+    else latest._load();
+
     const link = document.createElement("a");
     link.href = companyPage(item.name);
     link.target = "_top";
     link.className = "nearby-link";
-    link.textContent = "看完整裁罰紀錄 →";
+    link.textContent = "完整裁罰紀錄與 AI 分析 →";
+    link.addEventListener("click", event => openCompanyDetail(item.name, event));
 
-    li.append(head, meta, addr, link);
+    li.append(head, addr, stats, latest, link);
     return li;
+  }
+
+  function modeSwitch(label, handler) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "quiet-btn nearby-mode";
+    btn.textContent = label;
+    btn.addEventListener("click", handler);
+    return btn;
   }
 
   function updateList() {
@@ -128,16 +288,36 @@
       listSummary.textContent = "目前顯示縣市統計。按「顯示門牌點位」回到公司地圖。";
       return;
     }
-    const items = visibleEmployers();
-    if (map.getZoom() < LIST_MIN_ZOOM) {
-      listSummary.textContent = `畫面內有 ${items.length.toLocaleString("zh-TW")} 家符合篩選的裁罰公司。放大地圖到鄉鎮範圍，或按「📍 我附近」，就會列出清單。`;
-      return;
+
+    let items;
+    if (nearbyMode && userPos) {
+      if (listTitle) listTitle.textContent = `我附近 ${NEARBY_RADIUS} 公尺的裁罰公司`;
+      items = nearbyEmployers();
+      listSummary.replaceChildren(items.length
+        ? `共 ${items.length.toLocaleString("zh-TW")} 家符合篩選的裁罰公司　`
+        : `附近 ${NEARBY_RADIUS} 公尺內沒有符合篩選的裁罰公司。　`,
+      modeSwitch("改看畫面內的公司", () => { nearbyMode = false; scheduleUpdate(); }));
+    } else {
+      if (listTitle) listTitle.textContent = "這一帶的裁罰公司";
+      items = visibleEmployers();
+      const back = userPos ? modeSwitch(`回到我附近 ${NEARBY_RADIUS} 公尺`, () => {
+        nearbyMode = true;
+        map.setView(userPos, 16);
+        scheduleUpdate();
+      }) : null;
+      if (map.getZoom() < LIST_MIN_ZOOM) {
+        listSummary.replaceChildren(`畫面內有 ${items.length.toLocaleString("zh-TW")} 家符合篩選的裁罰公司。放大地圖到鄉鎮範圍，或按「定位我附近」，就會列出清單。`);
+        if (back) listSummary.append("　", back);
+        return;
+      }
+      listSummary.replaceChildren(items.length
+        ? `畫面內 ${items.length.toLocaleString("zh-TW")} 家符合篩選的裁罰公司`
+        : "這個範圍內沒有符合篩選的裁罰公司。可以拖曳或縮小地圖看看。");
+      if (back) listSummary.append("　", back);
     }
+
     const ref = referencePoint();
     sortItems(items, ref);
-    listSummary.textContent = items.length
-      ? `畫面內 ${items.length.toLocaleString("zh-TW")} 家符合篩選的裁罰公司`
-      : "這個範圍內沒有符合篩選的裁罰公司。可以拖曳或縮小地圖看看。";
     const frag = document.createDocumentFragment();
     for (const item of items.slice(0, shown)) frag.append(renderItem(item, ref));
     listItems.append(frag);
@@ -153,50 +333,79 @@
     }
   }
 
+  let lastListKey = "";
   function scheduleUpdate() {
-    shown = PAGE_SIZE;
-    updateList();
+    // 附近模式下清單只跟定位點有關，拖曳地圖時不用重畫（避免一直重新載入）
+    const key = nearbyMode && userPos
+      ? `near|${userPos.lat},${userPos.lng}|${sortSelect.value}|${[...riskFilter].join()}|${regionMode}`
+      : `view|${map.getBounds().toBBoxString()}|${map.getZoom()}|${sortSelect.value}|${[...riskFilter].join()}|${regionMode}`;
+    if (key !== lastListKey) {
+      lastListKey = key;
+      shown = PAGE_SIZE;
+      updateList();
+    }
     openPending();
   }
+  function forceUpdate() { lastListKey = ""; scheduleUpdate(); }
 
   // ---- 定位我附近 ----
   function showUser(lat, lon, accuracy) {
     userPos = L.latLng(lat, lon);
+    nearbyMode = true;
     userLayer.clearLayers();
-    L.circle(userPos, { radius: 1000, color: "#2563eb", weight: 1, fillOpacity: 0.06, interactive: false }).addTo(userLayer);
-    if (accuracy && accuracy < 1000) {
-      L.circle(userPos, { radius: accuracy, color: "#2563eb", weight: 0, fillOpacity: 0.12, interactive: false }).addTo(userLayer);
+    L.circle(userPos, { radius: NEARBY_RADIUS, color: "#494A73", weight: 2, dashArray: "6 6", fillColor: "#C9C9D8", fillOpacity: 0.18, interactive: false }).addTo(userLayer);
+    if (accuracy && accuracy < NEARBY_RADIUS) {
+      L.circle(userPos, { radius: accuracy, color: "#494A73", weight: 0, fillColor: "#494A73", fillOpacity: 0.12, interactive: false }).addTo(userLayer);
     }
-    L.circleMarker(userPos, { radius: 8, color: "#fff", weight: 3, fillColor: "#2563eb", fillOpacity: 1 })
-      .bindTooltip("你的位置（藍圈為 1 公里範圍）").addTo(userLayer);
+    L.circleMarker(userPos, { radius: 8, color: "#F5F4EF", weight: 3, fillColor: "#494A73", fillOpacity: 1 })
+      .bindTooltip(`你的位置（虛線圈為 ${NEARBY_RADIUS} 公尺範圍）`).addTo(userLayer);
     sortSelect.value = "distance";
-    map.setView(userPos, 15);
+    map.setView(userPos, 16);
+    forceUpdate();
   }
 
-  locateBtn.addEventListener("click", () => {
+  function locate(auto) {
     if (!("geolocation" in navigator)) {
-      listSummary.textContent = "這個瀏覽器不支援定位。可以直接拖曳、放大地圖到你想看的地方。";
+      if (!auto) listSummary.textContent = "這個瀏覽器不支援定位。可以直接拖曳、放大地圖到你想看的地方。";
       return;
     }
     locateBtn.disabled = true;
-    locateBtn.textContent = "定位中…";
+    locateLabel.textContent = "定位中…";
+    if (auto) listSummary.textContent = "正在取得你的位置…";
     navigator.geolocation.getCurrentPosition(pos => {
       locateBtn.disabled = false;
-      locateBtn.textContent = "📍 我附近";
+      locateLabel.textContent = "定位我附近";
       const { latitude, longitude, accuracy } = pos.coords;
       if (latitude < 21.5 || latitude > 26.6 || longitude < 118 || longitude > 122.5) {
         listSummary.textContent = "你目前的位置不在台灣範圍內。可以直接拖曳、放大地圖到想看的地方。";
         return;
       }
-      showUser(latitude, longitude, accuracy);
+      overviewReady.then(() => showUser(latitude, longitude, accuracy));
     }, err => {
       locateBtn.disabled = false;
-      locateBtn.textContent = "📍 我附近";
+      locateLabel.textContent = "定位我附近";
+      if (auto) { forceUpdate(); return; }
       listSummary.textContent = err.code === 1
         ? "沒有取得定位權限。請在瀏覽器網址列旁允許「位置」，或直接拖曳、放大地圖。"
         : "暫時無法取得你的位置。可以直接拖曳、放大地圖到你想看的地方。";
     }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
-  });
+  }
+
+  locateBtn.addEventListener("click", () => locate(false));
+  locateFab?.addEventListener("click", () => locate(false));
+
+  // 開啟頁面時：沒有指定要看哪家公司，且定位權限沒有被拒絕，就直接定位
+  function autoLocate() {
+    if (mapParams.get("q")?.trim() || mapParams.get("addr")?.trim()) return;
+    if (!("geolocation" in navigator)) return;
+    if (navigator.permissions?.query) {
+      navigator.permissions.query({ name: "geolocation" })
+        .then(status => { if (status.state !== "denied") locate(true); })
+        .catch(() => locate(true));
+    } else {
+      locate(true);
+    }
+  }
 
   // ---- 風險篩選 ----
   for (const btn of filterBox.querySelectorAll("button[data-level]")) {
@@ -211,11 +420,11 @@
       btn.setAttribute("aria-pressed", String(riskFilter.has(level)));
       map.closePopup();
       renderOverview();
-      scheduleUpdate();
+      forceUpdate();
     });
   }
 
-  sortSelect.addEventListener("change", scheduleUpdate);
+  sortSelect.addEventListener("change", forceUpdate);
   toggleListBtn?.addEventListener("click", () => {
     const collapsed = listPanel.classList.toggle("collapsed");
     toggleListBtn.setAttribute("aria-expanded", String(!collapsed));
@@ -229,7 +438,9 @@
   window.addEventListener("resize", refreshSize);
 
   map.on("moveend", scheduleUpdate);
-  document.getElementById("show-regions")?.addEventListener("click", () => setTimeout(scheduleUpdate, 0));
-  overviewReady.then(() => { refreshSize(); scheduleUpdate(); });
+  document.getElementById("show-regions")?.addEventListener("click", () => setTimeout(forceUpdate, 0));
+  document.getElementById("reset-map")?.addEventListener("click", () => { nearbyMode = false; setTimeout(forceUpdate, 0); });
+  overviewReady.then(() => { refreshSize(); forceUpdate(); });
   listSummary.textContent = "正在載入公司位置…";
+  autoLocate();
 })();

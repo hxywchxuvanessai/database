@@ -40,6 +40,8 @@ let overviewRegions = {};
 const overviewAddresses = new Map();
 const overviewCompanies = new Map();
 const companyPointZoom = 17;
+// 地圖上同一區域少於這個數量的公司時，不再合併成數字圓圈，直接顯示每個點位
+const CLUSTER_MIN_COUNT = 20;
 // Risk levels currently shown on the overview map and in the nearby list (see nearby.js).
 const riskFilter = new Set(["high", "medium", "low", "unknown"]);
 // Company-level markers currently drawn, keyed by "lat,lon", so the nearby list can open them.
@@ -180,12 +182,24 @@ function renderOverview() {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(location);
   }
+  // 單一門牌點位：依該點最高的避雷指數上色，點擊顯示公司資訊
+  const addCompanyMarker = location => {
+    const scores = location[2].map(employer => employer[3]).filter(Number.isFinite);
+    const level = riskLevel(scores.length ? Math.max(...scores) : null);
+    const marker = L.marker([location[0], location[1]], {
+      icon: L.divIcon({ className: `overview-pin overview-company risk-${level.color}`, iconSize: [19, 19] }),
+      title: `${location[2].map(employer => employer[0]).join("、")} · ${level.label}`,
+    }).addTo(overviewLayer);
+    marker.bindPopup(() => overviewPopup([location]), { maxWidth: 340, autoPan: false });
+    companyMarkers.set(`${location[0]},${location[1]}`, marker);
+  };
   for (const locations of groups.values()) {
     const count = locations.reduce((sum, [, , employers]) => sum + employers.length, 0);
     const groupBounds = L.latLngBounds(locations.map(([lat, lon]) => [lat, lon]));
     if (!bounds.intersects(groupBounds)) continue;
     const center = groupBounds.getCenter();
-    if (zoom < companyPointZoom) {
+    // 區域內少於 20 家：直接畫出每個點位，不用一直點擊放大
+    if (zoom < companyPointZoom && count >= CLUSTER_MIN_COUNT) {
       const size = count > 999 ? 56 : count > 99 ? 46 : 35;
       const marker = L.marker(center, {
         icon: L.divIcon({ className: "overview-pin overview-count", html: count.toLocaleString("zh-TW"), iconSize: [size, size] }),
@@ -196,14 +210,7 @@ function renderOverview() {
         map.setView(center, Math.min(companyPointZoom, Math.max(zoom + 1, fitZoom)));
       });
     } else {
-      const scores = locations[0][2].map(employer => employer[3]).filter(Number.isFinite);
-      const level = riskLevel(scores.length ? Math.max(...scores) : null);
-      const marker = L.marker(center, {
-        icon: L.divIcon({ className: `overview-pin overview-company risk-${level.color}`, iconSize: [19, 19] }),
-        title: `${locations[0][2].map(employer => employer[0]).join("、")} · ${level.label}`,
-      }).addTo(overviewLayer);
-      marker.bindPopup(() => overviewPopup(locations), { maxWidth: 340, autoPan: false });
-      companyMarkers.set(`${locations[0][0]},${locations[0][1]}`, marker);
+      for (const location of locations) addCompanyMarker(location);
     }
   }
 }
@@ -249,8 +256,8 @@ function renderPermanentFocusPin() {
   if (!permanentFocusState) return;
   const { lat, lon, html } = permanentFocusState;
   permanentFocusLayer.clearLayers();
-  const halo = L.circleMarker([lat, lon], { radius: 14, color: '#3c3784', weight: 2, fillColor: '#3c3784', fillOpacity: 0.2, interactive: false });
-  const dot = L.circleMarker([lat, lon], { radius: 8, color: '#ffffff', weight: 2.5, fillColor: '#e11d48', fillOpacity: 1 });
+  const halo = L.circleMarker([lat, lon], { radius: 14, color: '#494A73', weight: 2, fillColor: '#494A73', fillOpacity: 0.2, interactive: false });
+  const dot = L.circleMarker([lat, lon], { radius: 8, color: '#F5F4EF', weight: 2.5, fillColor: '#494A73', fillOpacity: 1 });
   dot.bindPopup(html, { closeButton: true, autoPan: true });
   dot.on('click', () => dot.openPopup());
   halo.addTo(permanentFocusLayer);
@@ -410,7 +417,7 @@ function showMarker(record, geocode) {
 
     addPopupLine(
       popup,
-      "⚠ 此為附近參考位置，並非公司門牌精確座標"
+      "注意：此為附近參考位置，並非公司門牌精確座標"
     );
 
   } else {
@@ -423,7 +430,7 @@ function showMarker(record, geocode) {
 
   addPopupLine(
     popup,
-    "⚠ 公司名稱與登記地址均尚待人工核實，非已證實違規地點"
+    "注意：公司名稱與登記地址均尚待人工核實，非已證實違規地點"
   );
 
   let marker = markersByAddress.get(key);
